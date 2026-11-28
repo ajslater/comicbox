@@ -10,6 +10,7 @@ now, and the CLI still lists each as an expected per-file failure.
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import sys
 import tarfile
@@ -71,6 +72,9 @@ def test_refusals_are_siblings_of_unwritable_format(exc_class: type) -> None:
     assert not issubclass(exc_class, UnwritableFormatError)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions"
+)
 @pytest.mark.parametrize("jobs", ["1", "2"])
 def test_read_only_comic_is_one_line(tmp_path: Path, jobs: str) -> None:
     """Writing a 0444 CBZ logs the refusal with no traceback."""
