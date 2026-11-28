@@ -407,3 +407,9 @@ def test_an_issue_id_with_no_comic_vine_urn_beside_it_is_kept(line: str) -> None
 )
 def test_the_shapes_comicbox_writes_stay_its_own(line: str) -> None:
     assert _stamp(line) == _STAMP
+
+
+def test_deleting_tagger_does_not_edit_a_kept_line() -> None:
+    """A kept ComicTagger line is read again: -D tagger does not remove its tagger."""
+    md = _write_on(1, _CT_STAMP, delete_keys=frozenset({"tagger"}))
+    assert md["tagger"] == "ComicTagger 1.3.2a5"

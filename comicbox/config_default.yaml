@@ -47,7 +47,9 @@ comicbox:
     stamp: False
     # On a write, put the tagger, timestamp and identifiers on the first line
     # of notes, replacing comicbox's own earlier stamp line and leaving every
-    # other line of notes below it as it was.
+    # other line of notes below it as it was. Kept lines are read again, so
+    # deleting tagger, updated_at or date does not edit them; deleting notes
+    # removes them.
     stamp_notes: True
     delete_all_tags: False
 
