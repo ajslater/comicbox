@@ -329,7 +329,9 @@ def test_each_notes_format_round_trips_the_kept_text(fmt: MetadataFormats) -> No
 # --- review follow-up ---------------------------------------------------------
 
 
-def _write_on(day: int, notes: str, **write: Any) -> dict:
+def _write_on(
+    monkeypatch: pytest.MonkeyPatch, day: int, notes: str, **write: Any
+) -> dict:
     """Stamp on the given day of December 2026, write ComicInfo, read it back."""
 
     class _Day:
@@ -338,7 +340,7 @@ def _write_on(day: int, notes: str, **write: Any) -> dict:
             del tz
             return datetime(2026, 12, day, 9, 0, tzinfo=UTC)
 
-    stamp_module.datetime = _Day  # the autouse fixture restores the module
+    monkeypatch.setattr(stamp_module, "datetime", _Day)
     with Comicbox(config=_config(**write)) as cb:
         cb.add_metadata(
             json.dumps({"comicbox": {"series": {"name": "Foo"}, "notes": notes}}),
@@ -356,9 +358,11 @@ def _write_on(day: int, notes: str, **write: Any) -> dict:
     ["x", "Bought on 2020-01-01 12:00:00 at the con", _CT_STAMP],
     ids=["no-kept-date", "kept-date", "comictagger"],
 )
-def test_the_stamps_own_time_reads_back_on_any_day(day: int, notes: str) -> None:
+def test_the_stamps_own_time_reads_back_on_any_day(
+    monkeypatch: pytest.MonkeyPatch, day: int, notes: str
+) -> None:
     """The reader's day class stopped at 19: days 20 to 31 read None, or a kept date."""
-    md = _write_on(day, notes)
+    md = _write_on(monkeypatch, day, notes)
     assert md["updated_at"] == datetime(2026, 12, day, 9, 0, tzinfo=UTC)
 
 
@@ -409,9 +413,11 @@ def test_the_shapes_comicbox_writes_stay_its_own(line: str) -> None:
     assert _stamp(line) == _STAMP
 
 
-def test_deleting_tagger_does_not_edit_a_kept_line() -> None:
+def test_deleting_tagger_does_not_edit_a_kept_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A kept ComicTagger line is read again: -D tagger does not remove its tagger."""
-    md = _write_on(1, _CT_STAMP, delete_keys=frozenset({"tagger"}))
+    md = _write_on(monkeypatch, 1, _CT_STAMP, delete_keys=frozenset({"tagger"}))
     assert md["tagger"] == "ComicTagger 1.3.2a5"
 
 
