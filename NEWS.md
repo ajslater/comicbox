@@ -4,6 +4,9 @@
 
 ### ♻️ Changed
 
+- A write's tagger stamp replaces only its own earlier stamp line in notes and
+  keeps every other line below it, where it replaced all of notes. An old stamp
+  line with other text on it is kept whole, so the notes hold two stamps.
 - A half issue is .5 in every format: issue `1/2` or `½` is number 0.5 and
   `5 1/2` or `5½` is 5.5, with no suffix, where they were number 1 with suffix
   `/2`, or no number with suffix `½`. The parsed number of an existing half

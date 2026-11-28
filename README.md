@@ -80,7 +80,9 @@ them so you never have to:
   collapse into one `reprints` list.
 - **Notes mining** — the heavily-abused Notes field is parsed for embedded data
   (tagger, timestamps, identifiers, and web links) that formats don't otherwise
-  carry.
+  carry. On a write comicbox stamps the tagger, timestamp and identifiers on the
+  first line of notes, replacing only its own earlier stamp line; anything else
+  in notes stays below it (`--no-stamp-notes` leaves notes untouched).
 - **Liberal value parsing** — fuzzy, caseless values for enum-like fields (Age
   Rating, Format, credit roles) are accepted, tidied to Title Case, and
   converted to each output format's own enum on write.

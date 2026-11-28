@@ -32,6 +32,41 @@ _IDENTIFIERS_TAGS = ('"identifiers":', "identifiers:", "<identifier>")
 _TAGGER_TAGS = ('"appID":',)
 
 
+# A notes value can span lines: kept free text below the stamp in XML, or
+# a long YAML string folded. Emptied whole before lines are pruned, so its
+# continuation lines go with the line that names it.
+_NOTES_VALUE_RES = (
+    re.compile(r"(<Notes>).*?(</Notes>)", flags=re.DOTALL),
+    re.compile(r"(&lt;Notes&gt;).*?(&lt;/Notes&gt;)", flags=re.DOTALL),
+    re.compile(r'(notes: ")(?:[^"\\]|\\.)*(")', flags=re.DOTALL),
+)
+
+
+_YAML_NOTES_KEY_RE = re.compile(r"^(?P<indent> *)notes:(?: |$)")
+
+
+def _empty_notes_values(text: str) -> str:
+    for notes_re in _NOTES_VALUE_RES:
+        text = notes_re.sub(r"\1\2", text)
+    # A plain YAML scalar continues on the lines indented past its key.
+    lines, kept, indent = text.splitlines(keepends=True), [], None
+    for line in lines:
+        stripped = line.lstrip(" ")
+        if (
+            indent is not None
+            and stripped.strip()
+            and len(line) - len(stripped) > indent
+        ):
+            continue
+        indent = None
+        if match := _YAML_NOTES_KEY_RE.match(line):
+            indent = len(match.group("indent"))
+            kept.append(f"{match.group('indent')}notes:\n")
+        else:
+            kept.append(line)
+    return "".join(kept)
+
+
 def _prune_lines(
     lines: list[str],
     *,
@@ -104,6 +139,8 @@ def prune_strings(
     ignore_updated_at: bool,
     ignore_mod_date: bool,
 ) -> tuple[str, str]:
+    if ignore_notes:
+        a_str, b_str = _empty_notes_values(a_str), _empty_notes_values(b_str)
     a_lines = a_str.splitlines()
     b_lines = b_str.splitlines()
     a_lines, b_lines = _prune_same_lines(
@@ -135,9 +172,11 @@ def compare_files(  # noqa: PLR0913
     ignore_tagger: bool,
 ) -> bool:
     """Compare file contents."""
-    with path_a.open("r") as file_a, path_b.open("r") as file_b:
-        a_lines = file_a.readlines()
-        b_lines = file_b.readlines()
+    a_text, b_text = path_a.read_text(), path_b.read_text()
+    if ignore_notes:
+        a_text, b_text = _empty_notes_values(a_text), _empty_notes_values(b_text)
+    a_lines = a_text.splitlines(keepends=True)
+    b_lines = b_text.splitlines(keepends=True)
 
     a_lines, b_lines = _prune_same_lines(
         a_lines,
