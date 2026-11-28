@@ -214,14 +214,7 @@ def _write_comic(
 ) -> WriteResult:
     """Write, or with ``dry_run`` serialize, one comic; raise what fails."""
     with Comicbox(path, config=settings, metadata=wrapped) as cb:
-        if (
-            wrapped is not None
-            and not settings.general.delete_keys
-            and not cb.get_loaded_metadata(MetadataSources.API)
-        ):
-            # Written anyway, the comic was rewritten from its own tags and
-            # reported as written with none of the patch applied. With
-            # delete_keys the write still does something: it deletes them.
+        if _patch_did_not_load(cb, settings, wrapped):
             reason = (
                 f"{path}: the patch did not load as comicbox metadata; nothing written."
             )
@@ -240,6 +233,23 @@ def _write_comic(
         # archive actually ended up, not where it was submitted.
         final_path = cb.get_path() or path
     return WriteResult(path=path, written=True, final_path=final_path)
+
+
+def _patch_did_not_load(
+    cb: Comicbox, settings: ComicboxSettings, wrapped: dict[str, Any] | None
+) -> bool:
+    """
+    Report a patch that loaded nothing, so writing it would change nothing.
+
+    Written anyway, the comic was rewritten from its own tags and reported
+    as written with none of the patch applied. With delete_keys the write
+    still does something: it deletes them.
+    """
+    return (
+        wrapped is not None
+        and not settings.general.delete_keys
+        and not cb.get_loaded_metadata(MetadataSources.API)
+    )
 
 
 def _keep_formats(

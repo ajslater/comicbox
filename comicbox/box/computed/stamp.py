@@ -157,15 +157,19 @@ class ComicboxComputedStamp(ComicboxComputedPages):
         kept, line_break = _kept_notes(sub_data.get(NOTES_KEY))
         return f"{stamp}{line_break}{kept}" if kept else stamp
 
-    def _get_tagger_stamp(self, sub_data: dict[str, Any]) -> dict | None:
-        """Stamp when writing or explicitly told to."""
-        if not (
+    def _is_stamping(self) -> bool:
+        """Tell whether this run writes or was explicitly told to stamp."""
+        return bool(
             self._config.write.stamp
             or self._config.all_write_formats
             or self._config.is_write_keep
             or self._config.convert.cbz
             or self._config.convert.export_formats
-        ):
+        )
+
+    def _get_tagger_stamp(self, sub_data: dict[str, Any]) -> dict | None:
+        """Stamp when writing or explicitly told to."""
+        if not self._is_stamping():
             return None
 
         delete_keys = self._config.general.delete_keys

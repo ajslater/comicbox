@@ -29,7 +29,7 @@ from comicbox.readinglists import (
     combine,
     compare,
 )
-from comicbox.readinglists.match import FoundBy, match_comics, plan_arcs
+from comicbox.readinglists.match import Found, FoundBy, match_comics, plan_arcs
 from comicbox.readinglists.serialize import load_model
 
 
@@ -472,6 +472,23 @@ def _of_two_volumes(rows: list[dict[str, Any]]) -> bool:
     return len(years) > 1 or len(volumes) > 1
 
 
+def _bare_between_two_volumes(
+    members: frozenset, rows: list[dict[str, Any]], theirs: list[dict[str, Any]]
+) -> int | None:
+    """
+    Name the first list's row in a combined row, when it is bare between volumes.
+
+    Its cover-year key is one that rows of two volumes in the second list
+    share. None when the combined row has no such row of the first list.
+    """
+    mine = [row for index, row in members if index == 0]
+    if not mine or not _bare(rows[mine[0]]):
+        return None
+    if not _of_two_volumes(_cover_mates(rows[mine[0]], theirs)):
+        return None
+    return mine[0]
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_a_bare_row_another_list_leaves_between_two_volumes_joins_neither(
     seed: int,
@@ -489,16 +506,10 @@ def test_a_bare_row_another_list_leaves_between_two_volumes_joins_neither(
         result = combine(lists)
         rows, theirs = lists[0][ENTRIES_KEY], lists[1][ENTRIES_KEY]
         for members in _rows(result):
-            mine = [row for index, row in members if index == 0]
-            if not mine or not _bare(rows[mine[0]]):
-                continue
-            if not _of_two_volumes(_cover_mates(rows[mine[0]], theirs)):
+            if (mine := _bare_between_two_volumes(members, rows, theirs)) is None:
                 continue
             joined = [theirs[row] for index, row in members if index == 1]
-            assert all(_signature(row) == (None, None) for row in joined), (
-                one,
-                mine[0],
-            )
+            assert all(_signature(row) == (None, None) for row in joined), (one, mine)
 
 
 def _forms(entries: list[dict[str, Any]]) -> set[tuple[bool, bool]]:
@@ -556,6 +567,27 @@ def _comics(entries: list[dict[str, Any]]) -> dict[Path, dict[str, Any]]:
     return {Path(f"{row:03}.cbz"): entry for row, entry in enumerate(entries)}
 
 
+def _library(
+    inputs: list[dict[str, Any]], reading_list: dict[str, Any]
+) -> dict[Path, dict[str, Any]]:
+    """Make the library a list is matched against: every other list's rows."""
+    return _comics(
+        [
+            row
+            for other in inputs
+            if other is not reading_list
+            for row in other[ENTRIES_KEY]
+        ]
+    )
+
+
+def _taggable(found: Found) -> set[Path]:
+    """List the comics found for an entry that a write would tag."""
+    return {
+        comic.path for comic in found.comics if comic.by.strict and not comic.ambiguous
+    }
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_matching_never_tags_two_volumes_for_one_entry(seed: int) -> None:
     """
@@ -566,27 +598,12 @@ def test_matching_never_tags_two_volumes_for_one_entry(seed: int) -> None:
     """
     inputs = _random_inputs(seed)
     for reading_list in inputs:
-        # The library: every other list's rows.
-        comics = _comics(
-            [
-                row
-                for other in inputs
-                if other is not reading_list
-                for row in other[ENTRIES_KEY]
-            ]
-        )
+        comics = _library(inputs, reading_list)
         result = match_comics(reading_list, comics)
         for found in result.found:
-            taggable = {
-                comic.path
-                for comic in found.comics
-                if comic.by.strict and not comic.ambiguous
-            }
+            taggable = _taggable(found)
             rows = [comics[path] for path in taggable]
-            years = {row["series"].get("start_year") for row in rows} - {None}
-            volumes = {(row.get("volume") or {}).get("number") for row in rows} - {None}
-            assert len(years) <= 1, (found.position, sorted(taggable))
-            assert len(volumes) <= 1, (found.position, sorted(taggable))
+            assert not _of_two_volumes(rows), (found.position, sorted(taggable))
         planned = {
             change.path for change in plan_arcs(reading_list, comics, result, "A")
         }
@@ -631,14 +648,7 @@ def test_matching_never_tags_two_issues_by_id_on_a_loose_key(seed: int) -> None:
     """
     inputs = _random_inputs(seed)
     for reading_list in inputs:
-        comics = _comics(
-            [
-                row
-                for other in inputs
-                if other is not reading_list
-                for row in other[ENTRIES_KEY]
-            ]
-        )
+        comics = _library(inputs, reading_list)
         result = match_comics(reading_list, comics)
         for found in result.found:
             entry = reading_list[ENTRIES_KEY][found.position]
@@ -652,6 +662,30 @@ def test_matching_never_tags_two_issues_by_id_on_a_loose_key(seed: int) -> None:
                 for (row, loose), (other, other_loose) in combinations(planned, 2)
                 if loose or other_loose
             ), found.position
+
+
+def _lacking_ids(fits: list[dict[str, Any]], own: dict[str, Any]) -> set[str]:
+    """Name the databases a row has no id from, where the comics it fits differ."""
+    return {
+        source
+        for row in fits
+        for source in _ids(row)
+        if source not in _ids(own)
+        and len({_ids(one).get(source) for one in fits} - {None}) > 1
+    }
+
+
+def _assert_found_by_own_tags(
+    found: Found, path: Path, comics: dict[Path, dict[str, Any]], own: dict[str, Any]
+) -> None:
+    """Assert a comic is among those found for its own row, and why it is unsure."""
+    mine = [comic for comic in found.comics if comic.path == path]
+    assert mine, found.position
+    if not mine[0].ambiguous:
+        return
+    fits = [comics[c.path] for c in found.comics if c.ambiguous]
+    assert not _of_two_volumes(fits), found.position
+    assert _lacking_ids(fits, own), found.position
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -669,20 +703,7 @@ def test_a_comic_is_found_by_the_entry_made_from_its_own_tags(seed: int) -> None
         found = {one.position: one for one in result.found}
         for position, path in enumerate(comics):
             assert position in found, position
-            own = [comic for comic in found[position].comics if comic.path == path]
-            assert own, position
-            if not own[0].ambiguous:
-                continue
-            fits = [comics[c.path] for c in found[position].comics if c.ambiguous]
-            assert not _of_two_volumes(fits), position
-            lacking = {
-                source
-                for row in fits
-                for source in _ids(row)
-                if source not in _ids(rows[position])
-                and len({_ids(one).get(source) for one in fits} - {None}) > 1
-            }
-            assert lacking, position
+            _assert_found_by_own_tags(found[position], path, comics, rows[position])
 
 
 def test_the_generator_gives_loose_comics_differing_ids() -> None:

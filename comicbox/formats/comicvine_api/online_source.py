@@ -1179,32 +1179,9 @@ class ComicVineOnlineSource(OnlineSource):
         # volume id, saving the discovery API call.
         explicit_sid = self._settings.lookup.series_ids.get(self.name)
         if explicit_sid is not None:
-            budget = self._new_search_budget()
-            budget.take()  # the first call always goes; pages are budgeted
-            pending: list[_Listing] = []
-            try:
-                candidates = self._list_with_year_retry(
-                    session,
-                    explicit_sid,
-                    issue_number,
-                    year=year,
-                    budget=budget,
-                    pending=pending,
-                )
-            except Exception as exc:
-                logger.warning(
-                    f"online {self.name}: issue-list for volume {explicit_sid} "
-                    f"failed: {exc}"
-                )
-                raise
-            self._page_on(session, pending, budget, candidates)
-            if budget.pages_cut:
-                logger.info(
-                    f"online {self.name}: {budget.exhausted_reason()} after "
-                    f"{budget.spent} issue-list call(s) for volume "
-                    f"{explicit_sid}; issue list cut short."
-                )
-            return candidates
+            return self._search_explicit_volume(
+                session, explicit_sid, issue_number, year
+            )
 
         if not profile.series:
             logger.debug(
@@ -1266,6 +1243,41 @@ class ComicVineOnlineSource(OnlineSource):
             )
         if failure is not None:
             raise failure
+        return candidates
+
+    def _search_explicit_volume(
+        self,
+        session: Any,
+        explicit_sid: int,
+        issue_number: str | None,
+        year: int | None,
+    ) -> list[Candidate]:
+        """List the issues of the volume ``--series-id`` named."""
+        budget = self._new_search_budget()
+        budget.take()  # the first call always goes; pages are budgeted
+        pending: list[_Listing] = []
+        try:
+            candidates = self._list_with_year_retry(
+                session,
+                explicit_sid,
+                issue_number,
+                year=year,
+                budget=budget,
+                pending=pending,
+            )
+        except Exception as exc:
+            logger.warning(
+                f"online {self.name}: issue-list for volume {explicit_sid} "
+                f"failed: {exc}"
+            )
+            raise
+        self._page_on(session, pending, budget, candidates)
+        if budget.pages_cut:
+            logger.info(
+                f"online {self.name}: {budget.exhausted_reason()} after "
+                f"{budget.spent} issue-list call(s) for volume "
+                f"{explicit_sid}; issue list cut short."
+            )
         return candidates
 
     def _fan_out(

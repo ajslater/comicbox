@@ -25,7 +25,7 @@ is separate.
 """
 
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
@@ -307,15 +307,7 @@ class _Index:
         """
         keys = entry_keys(entry)
         facts = _Facts.of(entry, keys)
-        strong: dict[Path, FoundBy] = {}
-        # The strongest key comes first, so a comic found by two is found by it.
-        for key in keys:
-            if _is_loose(key):
-                continue
-            by = FoundBy.ID if key[0] == ID_KEY_KIND else FoundBy.NAME
-            for path in self.strict.get(key, ()):
-                if path not in strong and not facts.refuses(self.facts[path], key):
-                    strong[path] = by
+        strong = self._strong_matches(keys, facts)
         by_key = self._loose_candidates(keys, facts, strong)
         loose, unsure = self._loose_matches(facts, strong, by_key)
         comics = [
@@ -332,6 +324,34 @@ class _Index:
             _differing([one.discriminators for one in unsure_facts]),
             _differing_ids(unsure_facts),
         )
+
+    def _strong_matches(
+        self, keys: Sequence[EntryKey], facts: "_Facts"
+    ) -> dict[Path, FoundBy]:
+        """Find the comics sharing an id or the year key, past the vetoes."""
+        strong: dict[Path, FoundBy] = {}
+        # The strongest key comes first, so a comic found by two is found by it.
+        for key in keys:
+            if _is_loose(key):
+                continue
+            by = FoundBy.ID if key[0] == ID_KEY_KIND else FoundBy.NAME
+            for path in self.strict.get(key, ()):
+                if path not in strong and not facts.refuses(self.facts[path], key):
+                    strong[path] = by
+        return strong
+
+    def _refused_by_none(
+        self,
+        candidates: Iterable[Path],
+        strong_facts: Sequence["_Facts"],
+        refuses: Callable[["_Facts", "_Facts"], bool],
+    ) -> list[Path]:
+        """Keep the candidates that no strong match refuses."""
+        return [
+            path
+            for path in candidates
+            if not any(refuses(self.facts[path], one) for one in strong_facts)
+        ]
 
     def _loose_matches(
         self,
@@ -353,17 +373,9 @@ class _Index:
         and those ambiguous.
         """
         strong_facts = [self.facts[path] for path in strong]
-        candidates = [
-            path
-            for path in candidates
-            if not any(self.facts[path].ids_differ(one) for one in strong_facts)
-        ]
+        candidates = self._refused_by_none(candidates, strong_facts, _Facts.ids_differ)
         if (kept := self._exact_only(facts, strong, candidates)) is None:
-            kept = [
-                path
-                for path in candidates
-                if not any(self.facts[path].other_volume(one) for one in strong_facts)
-            ]
+            kept = self._refused_by_none(candidates, strong_facts, _Facts.other_volume)
         kept_facts = [self.facts[path] for path in kept]
         if any_conflict(one.discriminators for one in kept_facts) or _differing_ids(
             kept_facts

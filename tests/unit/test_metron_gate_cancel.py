@@ -153,25 +153,12 @@ class _CountingParkedGate(_ParkedGate):
         return super().acquire(abort=abort)
 
 
-def test_a_cancelled_session_ends_its_paced_wait_only(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """
-    D-5: OnlineSession.cancel() left its lookup waiting out a paced slot.
-
-    Two sessions share one Metron token, so one gate. Cancelling one ends
-    that session's wait and sends nothing; the other keeps waiting for
-    its slot, because the cancel goes through the session's own state,
-    never the process-wide retry cancel.
-    """
+def _tag_in_threads(
+    tmp_path, names: tuple[str, ...]
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, threading.Thread]]:
+    """Make one session per series, each to tag its own comic on a thread."""
     from comicbox.online_session import OnlineCredentials, OnlineSession
     from tests.util.comics import make_comic
-
-    gate = _CountingParkedGate()
-    session = build_paced_session(gate, api_token="t", cache=None)
-    adapter = install(session, lambda _request: Reply(issue_page([])))
-    monkeypatch.setattr(MetronOnlineSource, "_get_session", lambda _self: session)
-    retry.clear_cancel()
 
     def comic(name: str):
         return make_comic(
@@ -185,7 +172,7 @@ def test_a_cancelled_session_ends_its_paced_wait_only(
         name: OnlineSession(
             sources={"metron"}, credentials=OnlineCredentials(metron_key="t")
         )
-        for name in ("Lila Lane", "Wardens")
+        for name in names
     }
     results: dict[str, Any] = {}
 
@@ -196,6 +183,26 @@ def test_a_cancelled_session_ends_its_paced_wait_only(
         name: threading.Thread(target=tag, args=(name,), daemon=True)
         for name in sessions
     }
+    return sessions, results, threads
+
+
+def test_a_cancelled_session_ends_its_paced_wait_only(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    D-5: OnlineSession.cancel() left its lookup waiting out a paced slot.
+
+    Two sessions share one Metron token, so one gate. Cancelling one ends
+    that session's wait and sends nothing; the other keeps waiting for
+    its slot, because the cancel goes through the session's own state,
+    never the process-wide retry cancel.
+    """
+    gate = _CountingParkedGate()
+    session = build_paced_session(gate, api_token="t", cache=None)
+    adapter = install(session, lambda _request: Reply(issue_page([])))
+    monkeypatch.setattr(MetronOnlineSource, "_get_session", lambda _self: session)
+    retry.clear_cancel()
+    sessions, results, threads = _tag_in_threads(tmp_path, ("Lila Lane", "Wardens"))
     try:
         for thread in threads.values():
             thread.start()

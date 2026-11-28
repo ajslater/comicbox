@@ -146,6 +146,22 @@ class CSVAction(Action):
 _PAGE_INDEX_RE = re.compile(r"[0-9]*")
 
 
+def _page_parts(values: str | Sequence[Any] | None) -> list[str]:
+    """Split a page index or range into one or two index strings, or raise."""
+    parts = values.split(":") if isinstance(values, str) else list(values or ())
+    if not 1 <= len(parts) <= 2 or not all(  # noqa: PLR2004
+        isinstance(part, str) and _PAGE_INDEX_RE.fullmatch(part) for part in parts
+    ):
+        reason = f"expected N or N:M, got {values!r}"
+        raise ValueError(reason)
+    return parts
+
+
+def _page_index(part: str) -> int | None:
+    """Read one index string; empty is an open end."""
+    return int(part) if part else None
+
+
 def _page_range(values: str | Sequence[Any] | None) -> tuple[int | None, int | None]:
     """
     Read a page index ``N`` or a range ``N:M``, ``N:`` or ``:M``.
@@ -155,14 +171,9 @@ def _page_range(values: str | Sequence[Any] | None) -> tuple[int | None, int | N
     or bare ``:``, a sign, an underscore, a third part, or a range that
     ends before it starts.
     """
-    parts = values.split(":") if isinstance(values, str) else list(values or ())
-    if not 1 <= len(parts) <= 2 or not all(  # noqa: PLR2004
-        isinstance(part, str) and _PAGE_INDEX_RE.fullmatch(part) for part in parts
-    ):
-        reason = f"expected N or N:M, got {values!r}"
-        raise ValueError(reason)
-    index_from = int(parts[0]) if parts[0] else None
-    index_to = index_from if len(parts) == 1 else (int(parts[1]) if parts[1] else None)
+    parts = _page_parts(values)
+    index_from = _page_index(parts[0])
+    index_to = index_from if len(parts) == 1 else _page_index(parts[1])
     if index_from is None and index_to is None:
         reason = f"expected N or N:M, got {values!r}"
         raise ValueError(reason)

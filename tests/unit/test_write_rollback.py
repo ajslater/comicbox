@@ -385,6 +385,20 @@ def test_the_rollback_changes_no_byte_of_a_write(
 # ------------------------------------------------------- read-only comics
 
 
+def _read_only_comic(tmp_path: Path, layout: str) -> Path:
+    """Make a 0444 comic of a layout: a tail-written CBZ, a tags-first one, a PDF."""
+    match layout:
+        case "tail":
+            path = _comic(tmp_path)
+        case "tags-first":
+            path = _tags_first(tmp_path)
+        case _:
+            path = tmp_path / "comic.pdf"
+            shutil.copy(CIX_PDF_SOURCE_PATH, path)
+    path.chmod(0o444)
+    return path
+
+
 @pytest.mark.skipif(
     sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX permissions"
 )
@@ -398,14 +412,7 @@ def test_a_read_only_comic_is_refused_whatever_its_layout(
     There it failed with a false "could not undo" error; a tags-first CBZ
     was copied and replaced over it, and a PDF saved over it.
     """
-    if layout == "tail":
-        path = _comic(tmp_path)
-    elif layout == "tags-first":
-        path = _tags_first(tmp_path)
-    else:
-        path = tmp_path / "comic.pdf"
-        shutil.copy(CIX_PDF_SOURCE_PATH, path)
-    path.chmod(0o444)
+    path = _read_only_comic(tmp_path, layout)
     original = path.read_bytes()
     messages: list[str] = []
     handler = logger.add(messages.append, level="ERROR", format="{message}")

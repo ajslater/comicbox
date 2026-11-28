@@ -20,6 +20,7 @@ from comicbox.doctor.context import DoctorContext
 from comicbox.doctor.result import Status
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Iterable
     from pathlib import Path
 
     from comicbox.doctor.result import CheckResult
@@ -224,6 +225,11 @@ def test_reading_list_settings_are_known(tmp_path: Path) -> None:
     assert [row.detail for row in rows] == ["readinglists.catalog_tll is ignored"]
 
 
+def _unnamed(values: Iterable[str], details: Collection[str]) -> list[str]:
+    """List the values that no detail names."""
+    return [value for value in values if not any(value in one for one in details)]
+
+
 def test_values_a_run_warns_about_are_warn_rows(tmp_path: Path) -> None:
     """
     A run warns about these, drops or defaults them, and carries on.
@@ -243,10 +249,7 @@ def test_values_a_run_warns_about_are_warn_rows(tmp_path: Path) -> None:
     assert all(row.status is Status.WARN for row in values), values
     details = sorted(row.detail for row in values)
     assert len(details) == 4, details
-    assert any("cxi" in detail for detail in details)
-    assert any("metrn" in detail for detail in details)
-    assert any("cache.ttl" in detail for detail in details)
-    assert any("'q'" in detail for detail in details)
+    assert _unnamed(("cxi", "metrn", "cache.ttl", "'q'"), details) == [], details
     assert all(row.fix for row in values)
     # The run goes on with what it could read, and so does the doctor.
     assert ctx.settings is not None

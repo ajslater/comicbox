@@ -529,6 +529,25 @@ def _case_insensitive(directory: Path) -> bool:
         probe.unlink()
 
 
+def _case_variant_items(tmp_path: Path) -> tuple[Path, Path, list[BulkWriteItem]]:
+    """
+    Make ``issue.cbt`` and ``ISSUE.cb7``, and a batch converting both.
+
+    Skips on a case-sensitive disk, where the two CBZs are two files.
+    """
+    if not _case_insensitive(tmp_path):
+        pytest.skip("this disk is case-sensitive")
+    cbt = tmp_path / "issue.cbt"
+    cb7 = tmp_path / "ISSUE.cb7"
+    shutil.copy(CIX_CBT_SOURCE_PATH, cbt)
+    shutil.copy(CB7_SOURCE_PATH, cb7)
+    items = [
+        BulkWriteItem(path=path, patch={"title": "x"}, formats=_YAML)
+        for path in (cbt, cb7)
+    ]
+    return cbt, cb7, items
+
+
 @pytest.mark.parametrize("preflight", [True, False])
 def test_concurrent_case_variant_conversions_keep_one_original(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, preflight: bool
@@ -542,12 +561,7 @@ def test_concurrent_case_variant_conversions_keep_one_original(
     pages are copied so the two overlap; one that is refused never reaches
     it, and the other then waits out the short timeout.
     """
-    if not _case_insensitive(tmp_path):
-        pytest.skip("this disk is case-sensitive")
-    cbt = tmp_path / "issue.cbt"
-    cb7 = tmp_path / "ISSUE.cb7"
-    shutil.copy(CIX_CBT_SOURCE_PATH, cbt)
-    shutil.copy(CB7_SOURCE_PATH, cb7)
+    _cbt, _cb7, items = _case_variant_items(tmp_path)
     barrier = threading.Barrier(2, timeout=1)
     original = ComicboxArchiveWrite._copy_archive_files_to_new_archive
 
@@ -559,10 +573,6 @@ def test_concurrent_case_variant_conversions_keep_one_original(
     monkeypatch.setattr(
         ComicboxArchiveWrite, "_copy_archive_files_to_new_archive", copy_then_wait
     )
-    items = [
-        BulkWriteItem(path=path, patch={"title": "x"}, formats=_YAML)
-        for path in (cbt, cb7)
-    ]
     config = get_config({"comicbox": {"general": {"delete_orig": True}}})
 
     results = list(
@@ -621,16 +631,7 @@ def test_sequential_case_variant_conversions_meet_the_finished_file(
     conversion then finds ``issue.cbz`` on disk and is refused as an
     existing destination, its original kept under ``delete_orig``.
     """
-    if not _case_insensitive(tmp_path):
-        pytest.skip("this disk is case-sensitive")
-    cbt = tmp_path / "issue.cbt"
-    cb7 = tmp_path / "ISSUE.cb7"
-    shutil.copy(CIX_CBT_SOURCE_PATH, cbt)
-    shutil.copy(CB7_SOURCE_PATH, cb7)
-    items = [
-        BulkWriteItem(path=path, patch={"title": "x"}, formats=_YAML)
-        for path in (cbt, cb7)
-    ]
+    cbt, cb7, items = _case_variant_items(tmp_path)
     config = get_config({"comicbox": {"general": {"delete_orig": True}}})
 
     results = {r.path: r for r in bulk_write(items, workers=1, base_config=config)}
