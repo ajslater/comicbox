@@ -373,3 +373,37 @@ def test_a_long_run_of_spaces_reads_in_linear_time() -> None:
     assert time.process_time() - started < 10
     assert notes
     assert notes.startswith("Tagged with comicbox 5.7.2 on ")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "[Issue ID 145269]",
+        "Tagged with ComicTagger [Issue ID 140529]",
+        "Tagged with ComicTagger on 2022-04-16 15:52:26. [Issue ID 140529]",
+        "[Issue ID 145269] urn:metron:999",
+    ],
+    ids=["alone", "after-tagger", "comictagger-short", "beside-another-urn"],
+)
+def test_an_issue_id_with_no_comic_vine_urn_beside_it_is_kept(line: str) -> None:
+    """Comicbox never writes `[Issue ID n]` without its comicvine urn."""
+    first, second, third = _three_writes(line)
+    assert first.endswith(f"\n{line}")
+    assert _untimed(first) == _untimed(second) == _untimed(third)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        (
+            "Tagged with comicbox 5.7.1 on 2026-11-01T10:00:00Z [Issue ID 145269]"
+            " urn:comicvine:145269"
+        ),
+        "[Issue ID 145269] urn:comicvine:issue:145269",
+        "Tagged with comicbox",
+        "on 2026-11-01T10:00:00Z",
+    ],
+    ids=["whole-stamp", "issue-id-with-its-urn", "tagger-alone", "time-alone"],
+)
+def test_the_shapes_comicbox_writes_stay_its_own(line: str) -> None:
+    assert _stamp(line) == _STAMP
