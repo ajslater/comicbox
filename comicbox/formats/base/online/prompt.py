@@ -61,7 +61,7 @@ if TYPE_CHECKING:
 _MAX_DISPLAYED = 9
 
 #: Trim the per-candidate detail lines at this loglevel and above.
-#: `-QQ` resolves to SUCCESS, so two Qs is where trimming starts.
+#: `-Q` resolves to SUCCESS, so one Q is where trimming starts.
 _TERSE_MIN_LEVEL = "SUCCESS"
 
 _POLICY_CHOICES: tuple[tuple[str, str], ...] = (
@@ -190,12 +190,18 @@ def _interpret(
     return None
 
 
-def _read_input(message: str) -> str:
-    """Read one line from stdin; never returns None."""
+def _read_line(message: str) -> str | None:
+    """Read one line from stdin; None at end of input."""
     try:
         return input(message)
     except EOFError:
-        return ""
+        return None
+
+
+def _read_input(message: str) -> str:
+    """Read one line from stdin; never returns None (EOF reads as '')."""
+    line = _read_line(message)
+    return "" if line is None else line
 
 
 def _ask_manual_id(default_source: str) -> str | None:
@@ -234,10 +240,8 @@ def _resolve_terse(settings: ComicboxSettings) -> bool:
 
     `-Q/--quiet` has no setting of its own: `comicbox.config.computed`
     folds it into `general.loglevel`, so that level is the only record of it.
-    Anything above the INFO default trims — `-QQ` and up, or a
-    `loglevel` above INFO in the config file. A single `-Q` maps to
-    INFO, which is already the default, so it changes nothing here
-    either.
+    Anything above the INFO default trims: `-Q` and up, or a
+    `loglevel` above INFO in the config file.
 
     This used to read `settings.quiet`, which `ComicboxSettings` has
     never defined and — being `slots=True` — nothing could attach. The
@@ -261,7 +265,8 @@ def _prompt_line(message: str) -> str | None:
             return questionary.text(message).ask()
         except (ImportError, KeyboardInterrupt):
             return None
-    return _read_input(message + " ")
+    # EOF is None, an abort: read as '', it re-prompted forever.
+    return _read_line(message + " ")
 
 
 def _resolve_policy_input(s: str, *, key_to_name: dict[str, str]) -> str | None:
@@ -344,7 +349,7 @@ def cli_selector(
     """
     Default CLI prompt selector.
 
-    Uses `questionary.select` when available + TTY; falls back to a
+    Uses `questionary.text` when available + TTY; falls back to a
     plain `input()` loop otherwise. Loops on `m` and `o` (session
     options submenu) until the user enters a valid id, skips, or
     aborts.

@@ -22,6 +22,16 @@ else:
 
 NumT = TypeVar("NumT", bound=int | float | Decimal)
 PAGE_COUNT_KEY = "page_count"
+# Digits after a comma mean the first digit run is only part of the number:
+# a decimal comma or a thousands separator. Which one is a guess, so such a
+# value is not read rather than truncated. A slash is not one of these: the
+# number before it is the value ("4.5/5", "1999/2000", "06/2020").
+_SEPARATED_DIGITS_RE = re.compile(r",\d")
+
+
+def _match_is_whole(num_str: str, match: re.Match) -> bool:
+    """Whether the matched digits are not cut short by a separator."""
+    return not _SEPARATED_DIGITS_RE.match(num_str, match.end())
 
 
 class RangedNumberMixin(Generic[NumT]):
@@ -68,7 +78,9 @@ class RangedNumberMixin(Generic[NumT]):
 class IntegerField(fields.Integer, RangedNumberMixin[int]):
     """Durable integer field."""
 
-    _FIRST_NUMBER_MATCHER = re.compile(r"\d+")
+    # A minus is a sign only where it starts the number, not after a letter
+    # or digit: "-1" is -1 but "1-3" is 1 and "Vol-2" is 2.
+    _FIRST_NUMBER_MATCHER = re.compile(r"(?:(?<!\w)-)?\d+")
 
     @override
     @classmethod
@@ -78,7 +90,7 @@ class IntegerField(fields.Integer, RangedNumberMixin[int]):
         if not num_str:
             return None
         match: re.Match | None = cls._FIRST_NUMBER_MATCHER.search(num_str)
-        if match:
+        if match and _match_is_whole(num_str, match):
             return int(match.group())
         return None
 
@@ -87,16 +99,26 @@ class IntegerField(fields.Integer, RangedNumberMixin[int]):
         *args: Any,
         minimum: int | None = None,
         maximum: int | None = None,
+        negative_is_unset: bool = False,
         **kwargs: Any,
     ) -> None:
-        """Set the min and max value."""
+        """
+        Set the min and max value.
+
+        negative_is_unset: read a negative value as no value, for formats
+        whose "unset" default is -1, before any range clamping.
+        """
         super().__init__(*args, **kwargs)
         self._set_range(minimum, maximum)
+        self._negative_is_unset = negative_is_unset
 
     @override
     def _deserialize(self, value: int | str, *args: Any, **kwargs: Any) -> int | None:  #  pyright: ignore[reportIncompatibleMethodOverride], # ty: ignore[incompatible-method-override]
         pre_value = self._deserialize_pre(value)
-        result = super()._deserialize(pre_value, *args, **kwargs)
+        # marshmallow's Integer returns an int or raises, never None.
+        result: int = super()._deserialize(pre_value, *args, **kwargs)
+        if self._negative_is_unset and result < 0:
+            return None
         return self._deserialize_post(result)
 
     @override
@@ -120,7 +142,7 @@ class DecimalField(fields.Decimal, RangedNumberMixin[Decimal]):
         num_str = num_str.replace(" ", "")
         num_str = half_replace(num_str)
         match = cls.DECIMAL_MATCHER.search(num_str)
-        if match:
+        if match and _match_is_whole(num_str, match):
             return Decimal(match.group())
         return None
 

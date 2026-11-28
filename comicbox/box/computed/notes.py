@@ -16,34 +16,22 @@ Grammar read here
 - ``urn:<source>:<type>:<key>``           -> ``identifiers[source]``
 - ``[<source>:<type>:<key>]``, ``[CVDB1234]`` -> ``identifiers[source]``
 
-Urls in notes are read one step earlier, by ``url_identifiers``, because the
-stamp below replaces the whole notes text and a url that lived only in that
-prose would otherwise be gone.
+Urls in notes are read one step earlier, by ``url_identifiers``, into the
+``urls`` field.
 
 What the tagger stamp writes back
 ---------------------------------
-``ComicboxComputedStamp._get_computed_notes_stamp`` rebuilds notes from
-scratch as ``Tagged with <tagger> on <ts> [Issue ID <comicvine key>]`` plus a
-urn for every identifier. It is a projection of the structured fields, not an
-edit of the text it replaces, so restamping is lossy *as text*. Each loss, and
-why it is not a loss of data:
+``ComicboxComputedStamp._get_computed_notes_stamp`` writes a first line of
+``Tagged with <tagger> on <ts> [Issue ID <comicvine key>]`` plus a urn for
+every identifier. It replaces only the lines of notes that are its own: a
+whole line of that shape (see ``stamp.py``). Every other line is kept below
+it as it was. So ``[RELDATE:...]``, urls, ``using info from <source>`` and
+``[CVDB1234]``-style ids, none of which the stamp writes, are kept on their
+lines, and still read on the next pass.
 
-- ``[RELDATE:...]`` is not written back. The date it named was parsed into
-  ``date.cover_date``/``year``/``month``/``day``, which every write format
-  carries, so the date survives; only the prose spelling of it is dropped.
-- Urls are not written back. ``url_identifiers`` collected them into ``urls``
-  before the stamp ran, and ``urls`` is a real field.
-- ``using info from <source>`` is not written back. The source it named is
-  what each urn's first field says, so the fact survives in a form this
-  parser can read without a second clause to pair it with.
-- Bracketed ``[CVDB1234]``-style identifiers come back as urns. Different
-  spelling, same source, type and key.
-- ``[Issue ID <key>]`` is written for ComicVine only, for ComicTagger's
-  benefit. Comicbox reads its own ids back from the urns, which cover every
-  source.
-- Anything else a human wrote in notes is discarded. That is the one real
-  loss, and it is the point of the field being a stamp: the stamp is only
-  written when the caller asks comicbox to write, convert or export.
+On its own lines the stamp is rebuilt from the structured fields, not edited:
+``[Issue ID <key>]`` is written for ComicVine only, for ComicTagger's benefit,
+and comicbox reads its own ids back from the urns, which cover every source.
 """
 
 import re
@@ -85,8 +73,16 @@ _NOTES_TAGGER_RE = re.compile(
     r"(?:Tagged\s(?:with|by)\s(?P<tagger>\w+" + _NOTES_TAGGER_VERSION_EXP + "))",
     flags=re.IGNORECASE,
 )
+# The date and time of a stamp, shared with the stamp's own-line shape. The
+# day once read [01]\d, so a stamp written on the 20th to the 31st gave no
+# updated_at, or one from some other " on <date>" later in the notes.
+STAMP_DATE_EXP = r"[12]\d{3}-[012]\d-[0-3]\d"
+STAMP_TIME_EXP = r"[012]\d:\d{2}:\d{2}\S*"
+# (?<!\s): a match starts where a run of whitespace does. Without it each
+# position inside a long run started a match that crossed the rest of it, so
+# `Tagged with` and 200,000 spaces took about two minutes to read.
 _NOTES_UPDATED_AT_RE = re.compile(
-    r"(?:\s+on\s(?P<updated_at>[12]\d{3}-[012]\d-[01]\d[\sT](?:[012]\d:\d{2}:\d{2}\S*)?))",
+    rf"(?:(?<!\s)\s+on\s(?P<updated_at>{STAMP_DATE_EXP}[\sT](?:{STAMP_TIME_EXP})?))",
     flags=re.IGNORECASE,
 )
 # Every name and alias a source answers to, so the multi-word ones ("Comic

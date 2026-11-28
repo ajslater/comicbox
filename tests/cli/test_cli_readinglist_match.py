@@ -129,7 +129,7 @@ def test_an_entry_that_fits_two_volumes_is_listed_and_never_tagged(
         assert all(f"{path} {reason}" in flat(text) for path in paths)
     assert code == 1
     assert digests(comics) == before
-    assert "2 comics not written, for an entry that fits more than one volume." in err
+    assert "2 comics not written, for an entry that fits more than one issue." in err
     assert "Dry run: 0 of 0 matched comics would change" in dry_err
 
 
@@ -350,11 +350,15 @@ def test_worker_warnings_honour_quiet(
     directory = str(unreadable.parent)
     rl_main("match", str(bladehawk_list), directory)
     loud = capfd.readouterr().err
+    # -QQ is WARNING, as in a comicbox run; -QQQ hides warnings.
     rl_main("-QQ", "match", str(bladehawk_list), directory)
+    warning = capfd.readouterr().err
+    rl_main("-QQQ", "match", str(bladehawk_list), directory)
     quiet = capfd.readouterr().err
 
     # Once: looking for unreadable tag files must not warn of them again.
     assert loud.count("Unable to load") == 1
+    assert warning.count("Unable to load") == 1
     assert "Unable to load" not in quiet
 
 

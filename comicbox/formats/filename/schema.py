@@ -14,7 +14,7 @@ from comicfn2dict import comicfn2dict, dict2comicfn
 from marshmallow.fields import Nested
 
 from comicbox.formats.base.fields.collection_fields import StringListField
-from comicbox.formats.base.fields.fields import StringField
+from comicbox.formats.base.fields.fields import StringField, issue_half_replace
 from comicbox.formats.base.fields.number_fields import IntegerField
 from comicbox.formats.base.schemas.base import (
     BaseRenderModule,
@@ -55,6 +55,11 @@ _FILENAME_REPLACEMENTS: Final[tuple[tuple[str, str], ...]] = (
     *((char, "") for char in '"*<>?|'),
 )
 
+# comicfn2dict keeps "½" and "+" in the issue token, but a "/" sanitized to
+# "_" ends the issue and starts an invented title. A half is written "½",
+# any other "/" in an issue (3/4, 1/2/3) as "+".
+_ISSUE_SLASH_REPLACEMENT: Final = "+"
+
 
 class FilenameRenderModule(BaseRenderModule):
     """Filename Render module."""
@@ -71,6 +76,11 @@ class FilenameRenderModule(BaseRenderModule):
     def dumps(cls, obj: dict, *args: Any, **kwargs: Any) -> str:
         """Dump dict to filename string."""
         data: dict = obj.get(FilenameSchema.ROOT_TAG, {})
+        if issue := data.get(ISSUE_TAG):
+            issue = issue_half_replace(issue, "½").replace(
+                "/", _ISSUE_SLASH_REPLACEMENT
+            )
+            data = {**data, ISSUE_TAG: issue}
         fn = dict2comicfn(data, *args, **kwargs)
         return cls._sanitize(fn)
 

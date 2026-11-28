@@ -14,8 +14,8 @@ from collections import Counter
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import cached_property
 from pathlib import Path
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from comicbox.exceptions import (
@@ -36,9 +36,8 @@ from comicbox.readinglists.render import (
 from comicbox.readinglists.schema import ENTRIES_KEY
 from comicbox.readinglists.serialize import (
     ReadingListResult,
-    dumps,
+    dumps_with_losses,
     load,
-    lost_fields,
 )
 
 if TYPE_CHECKING:
@@ -50,7 +49,6 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 
 EXIT_USAGE = 2
-_QUIET_LOGLEVELS = MappingProxyType({1: "WARNING", 2: "ERROR"})
 
 DEFAULT_FORMAT = ReadingListFormats.YAML
 FORMAT_TOKENS = tuple(
@@ -145,11 +143,27 @@ class Run:
         # Set by the user's Ctrl-C, so a spent quota is not taken for one.
         self.cancelled = False
 
-    @property
-    def log_level(self) -> str:
-        """Get the logging level -Q asks for."""
-        quiet = getattr(self.args, "quiet", 0)
-        return _QUIET_LOGLEVELS.get(quiet, "CRITICAL") if quiet else "INFO"
+    @cached_property
+    def log_level(self) -> str | int:
+        """
+        Get the configured ``general.loglevel``, with -Q folded in.
+
+        -Q folds as in a comicbox run, never louder than the config. The
+        config's own warnings are left to the commands that use it.
+        """
+        from loguru import logger
+
+        from comicbox.config import get_config
+
+        quiet = getattr(self.args, "quiet", 0) or None
+        logger.disable("comicbox")
+        try:
+            settings = get_config(
+                Namespace(comicbox=Namespace(**{"general.quiet": quiet}))
+            )
+        finally:
+            logger.enable("comicbox")
+        return settings.general.loglevel
 
     def fail(self, path: Path | None, error: BaseException) -> None:
         """Report one failure on stderr and carry on."""
@@ -181,8 +195,8 @@ class Run:
         self, reading_list: dict, fmt: ReadingListFormats, path: Path | None
     ) -> None:
         """Write a list to a file, or to stdout, after naming its losses."""
-        print_messages(self.err, lost_fields(reading_list, fmt), "lost")
-        text = dumps(reading_list, fmt)
+        text, lost = dumps_with_losses(reading_list, fmt)
+        print_messages(self.err, lost, "lost")
         if path is None:
             self.out.out(text, end="" if text.endswith("\n") else "\n")
             return
@@ -229,18 +243,16 @@ def _stop_reading(run: Run) -> Callable[[int, object], None]:
 
 
 def read_tagged_comics(
-    run: Run, directory: Path, config: "ComicboxSettings | None" = None
+    run: Run, directory: Path, config: "ComicboxSettings"
 ) -> Library:
     """
-    Read every comic under a directory, in path order.
+    Read every comic under a directory, in path order, with ``config``.
 
-    A comic that cannot be read is one error line, and a directory one
-    warning line; either way the command exits 1 and the rest are read.
+    ``config`` is the read config of ``library_configs``, so every tag
+    format is read whatever the user's config says. A comic that cannot be
+    read is one error line, and a directory one warning line; either way
+    the command exits 1 and the rest are read.
     """
-    if config is None:
-        from comicbox.config import get_config
-
-        config = get_config(Namespace(comicbox=Namespace()))
     previous = signal.signal(signal.SIGINT, _stop_reading(run))
     try:
         library = read_comics(directory, config, run.fail, log_level=run.log_level)

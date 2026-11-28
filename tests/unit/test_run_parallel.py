@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 from unittest.mock import patch
 
+import pytest
 from loguru import logger as loguru_logger
 
 from comicbox.config import get_config
@@ -22,8 +23,6 @@ from tests.const import CIX_CBZ_SOURCE_PATH
 
 if TYPE_CHECKING:
     from collections.abc import Generator
-
-    import pytest
 
     from comicbox.config.settings import ComicboxSettings
 
@@ -97,38 +96,66 @@ def test_jobs_clamped_to_minimum_one() -> None:
 # ---------------------------------------------- prompt-lock concurrency
 
 
-def test_prompt_lock_serializes_concurrent_callers() -> None:
-    """At most one selector runs at a time across the process."""
-    from concurrent.futures import ThreadPoolExecutor
+_PROMPT_WORKERS = 3
+# How long a selector waits for a sibling to join it. Serialized
+# prompts pay it once each; unserialized ones are woken at once.
+_OVERLAP_WINDOW = 0.2
 
-    from comicbox.box.online_lookup import ComicboxOnlineLookup
 
-    enter_count = 0
-    max_concurrent = 0
-    lock = threading.Lock()
+def test_concurrent_lookups_prompt_one_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Boxes tagging at once under -j N never show two prompts together.
 
-    def selector_body() -> None:
-        nonlocal enter_count, max_concurrent
-        with lock:
-            enter_count += 1
-            max_concurrent = max(max_concurrent, enter_count)
-        threading.Event().wait(0.05)
-        with lock:
-            enter_count -= 1
+    Drives the real lookup and prompt path on several boxes from several
+    threads. Each selector call waits briefly for another to start; if
+    one does, two prompts were on screen at the same time.
+    """
+    from tests.unit.test_series_cache import (
+        _build_cb,
+        _CountingMetron,
+        _make_candidate,
+        _patch_source,
+    )
 
-    def worker() -> None:
-        # Use the same lock comicbox does (class-level).
-        with ComicboxOnlineLookup._PROMPT_LOCK:
-            selector_body()
+    # Two close candidates of one volume: the matcher cannot choose, so
+    # every box prompts.
+    close = _make_candidate(102, volume_id=42)
+    close = replace(close, summary=replace(close.summary, year=2021))
+    _patch_source(monkeypatch, [_make_candidate(101, volume_id=42), close])
+    monkeypatch.setattr(
+        _CountingMetron, "enrich_prompt_candidates", tuple, raising=False
+    )
+    boxes = [_build_cb() for _ in range(_PROMPT_WORKERS)]
+    guard = threading.Lock()
+    in_selector = 0
+    calls = 0
+    overlaps = 0
+    entered = threading.Condition(guard)
 
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        futures = [ex.submit(worker) for _ in range(8)]
-        for f in futures:
-            f.result()
+    def selector(*_args: object) -> tuple[str, None]:
+        nonlocal in_selector, calls, overlaps
+        with guard:
+            in_selector += 1
+            calls += 1
+            if in_selector > 1:
+                overlaps += 1
+            entered.notify_all()
+            entered.wait_for(lambda: in_selector > 1, timeout=_OVERLAP_WINDOW)
+            in_selector -= 1
+        return ("skip", None)
 
-    # If the lock works, max_concurrent should be 1 — never two threads in
-    # the selector body at the same time.
-    assert max_concurrent == 1
+    def work(box) -> None:
+        box.set_online_selector(selector)
+        box.run_online_lookup()
+
+    with ThreadPoolExecutor(max_workers=_PROMPT_WORKERS) as pool:
+        for future in [pool.submit(work, box) for box in boxes]:
+            future.result(timeout=30)
+
+    assert calls == _PROMPT_WORKERS
+    assert overlaps == 0
 
 
 # ------------------------------------------------ metron thread-pool cap
@@ -537,3 +564,50 @@ def test_offline_batch_keeps_user_order(tmp_path: Path) -> None:
     paths = [tmp_path / name for name in names]
     runner = Runner(get_config(Namespace(comicbox=Namespace())))
     assert runner._order_for_series_batching(paths) == paths
+
+
+# ------------------------------------------- --id is one comic, after -r
+
+
+def _id_runner(tmp_path: Path, count: int, jobs: int) -> Runner:
+    """Build a Runner from `comicbox -r --id metron:123 DIR` over `count` comics."""
+    from comicbox.cli import get_args
+
+    comics = tmp_path / "comics"
+    comics.mkdir()
+    for i in range(count):
+        shutil.copy(CIX_CBZ_SOURCE_PATH, comics / f"comic_{i}.cbz")
+    cns = get_args(
+        ["comicbox", "-r", "-j", str(jobs), "--id", "metron:123", str(comics)]
+    )
+    return Runner(Namespace(comicbox=cns))
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_id_refuses_a_directory_of_several_comics(tmp_path: Path, jobs: int) -> None:
+    """
+    `--id` names one issue, so it must reach exactly one comic.
+
+    The CLI counted the paths as typed, so one directory under `-r`
+    passed and every comic in it was tagged as the same issue.
+    """
+    from comicbox.exceptions import ConfigurationError
+
+    runner = _id_runner(tmp_path, 2, jobs)
+    assert runner._config.online.lookup.ids
+    seen: list[Any] = []
+    with (
+        patch.object(Runner, "run_on_file", lambda _self, path: seen.append(path)),
+        pytest.raises(ConfigurationError, match="--id"),
+    ):
+        runner.run()
+    assert seen == []
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_id_accepts_a_directory_of_one_comic(tmp_path: Path, jobs: int) -> None:
+    runner = _id_runner(tmp_path, 1, jobs)
+    seen: list[Any] = []
+    with patch.object(Runner, "run_on_file", lambda _self, path: seen.append(path)):
+        runner.run()
+    assert [Path(path).name for path in seen] == ["comic_0.cbz"]

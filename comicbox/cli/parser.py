@@ -12,6 +12,7 @@ exception: they stay flat and are consumed by ``runtime_online_inputs`` /
 dynamically keyed maps that a fixed template can't express.
 """
 
+import re
 import sys
 from argparse import Action, ArgumentParser, Namespace
 from collections.abc import Sequence
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from rich_argparse import RichHelpFormatter
 
-from comicbox._pdf import PAGE_FORMAT_VALUES, PDF_ENABLED
+from comicbox._pdf import PAGE_FORMAT_VALUES, PDF_INSTALLED
 from comicbox.config.online.settings import (
     DEFAULT_AUTO_THRESHOLD,
     CacheMode,
@@ -86,6 +87,26 @@ class LazyEpilog:
         return build_epilog()
 
 
+class LazyDescription:
+    """
+    Stand-in for the description that says whether PDFs work only when help renders.
+
+    Asking imports pdffile, and with it pymupdf: half a second that a run
+    which prints no help should not pay. Rendered by rich, as LazyEpilog is.
+    """
+
+    def __rich__(self) -> str:
+        """Assemble the real description. Called by rich while rendering help."""
+        from comicbox import _pdf
+
+        description = "Comic book archive multi format metadata read/write/transform tool and image extractor."
+        if not _pdf.PDF_ENABLED:
+            description += (
+                " [yellow]Comicbox is not installed with PDF support.[/yellow]"
+            )
+        return description
+
+
 class RichArgumentParser(ArgumentParser):
     """
     An ArgumentParser whose help is rich by default.
@@ -121,6 +142,47 @@ class CSVAction(Action):
         setattr(namespace, self.dest, values_array)
 
 
+# A page index: plain decimal digits, or empty for an open end.
+_PAGE_INDEX_RE = re.compile(r"[0-9]*")
+
+
+def _page_parts(values: str | Sequence[Any] | None) -> list[str]:
+    """Split a page index or range into one or two index strings, or raise."""
+    parts = values.split(":") if isinstance(values, str) else list(values or ())
+    if not 1 <= len(parts) <= 2 or not all(  # noqa: PLR2004
+        isinstance(part, str) and _PAGE_INDEX_RE.fullmatch(part) for part in parts
+    ):
+        reason = f"expected N or N:M, got {values!r}"
+        raise ValueError(reason)
+    return parts
+
+
+def _page_index(part: str) -> int | None:
+    """Read one index string; empty is an open end."""
+    return int(part) if part else None
+
+
+def _page_range(values: str | Sequence[Any] | None) -> tuple[int | None, int | None]:
+    """
+    Read a page index ``N`` or a range ``N:M``, ``N:`` or ``:M``.
+
+    Indexes are plain decimal digits, from 0, and a range is inclusive.
+    Anything else names no page and raises ``ValueError``: an empty value
+    or bare ``:``, a sign, an underscore, a third part, or a range that
+    ends before it starts.
+    """
+    parts = _page_parts(values)
+    index_from = _page_index(parts[0])
+    index_to = index_from if len(parts) == 1 else _page_index(parts[1])
+    if index_from is None and index_to is None:
+        reason = f"expected N or N:M, got {values!r}"
+        raise ValueError(reason)
+    if index_from is not None and index_to is not None and index_to < index_from:
+        reason = f"{values!r} ends before it starts"
+        raise ValueError(reason)
+    return index_from, index_to
+
+
 class PageRangeAction(Action):
     """Parse page range delimited by ``:``."""
 
@@ -132,20 +194,12 @@ class PageRangeAction(Action):
         values: str | Sequence[Any] | None,
         option_string: str | None = None,
     ) -> None:
-        """Parse page range delimited by :."""
-        if isinstance(values, str):
-            values = values.split(":")
-        if not values:
-            return
-
-        index_from = int(values[0]) if len(values[0]) else None
-
-        if len(values) == 1:
-            index_to = index_from
-        elif len(values[1]):
-            index_to = int(values[1])
-        else:
-            index_to = None
+        """Parse a page index or range; anything else is a usage error."""
+        try:
+            index_from, index_to = _page_range(values)
+        except ValueError as exc:
+            # argparse makes a usage error only of its own exceptions.
+            parser.error(f"--extract-pages: {exc}")
 
         # Dotted keys, matching the confuse template path directly. This
         # action's own dest stays None and is dropped by confuse.
@@ -189,7 +243,10 @@ def _add_general_group(parser: ArgumentParser) -> None:
         default=None,
         dest="general.quiet",
         help=(
-            "Increasingly quiet success messages, warnings, and errors with more Qs."
+            "Log less with each Q: [green]-Q[/green] hides info, "
+            "[green]-QQ[/green] success messages, [green]-QQQ[/green] warnings "
+            "and [green]-QQQQ[/green] errors. Never logs more than "
+            "[green]general.loglevel[/green] would."
         ),
     )
     group.add_argument(
@@ -442,7 +499,7 @@ def _add_convert_group(parser: ArgumentParser) -> None:
         dest="convert.export_formats",
         help="Export metadata as external files to --dest-path. Format keys listed below.",
     )
-    if PDF_ENABLED:
+    if PDF_INSTALLED:
         group.add_argument(
             "--pdf-pages",
             action="store",
@@ -669,13 +726,9 @@ def build_parser(*, prog: str | None = None) -> ArgumentParser:
     ``prog`` overrides the program name in usage lines; ``comicbox doctor``
     passes its own so its ``--help`` doesn't claim to be a normal run.
     """
-    description = "Comic book archive multi format metadata read/write/transform tool and image extractor."
-    if not PDF_ENABLED:
-        description += "\n[yellow]Comicbox is not installed with PDF support.[/yellow]"
-
     parser = RichArgumentParser(
         prog=prog,
-        description=description,
+        description=LazyDescription(),
         epilog=LazyEpilog(),
         add_help=False,
     )

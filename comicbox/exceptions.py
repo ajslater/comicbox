@@ -49,6 +49,14 @@ class UnwritableFormatError(ArchiveWriteError):
     """A write refused: -w names no format this archive can hold."""
 
 
+class ReadOnlyComicError(ArchiveWriteError):
+    """A write refused: the comic file is read-only."""
+
+
+class DuplicateMemberError(ArchiveWriteError):
+    """A conversion refused: the archive holds two members of one name."""
+
+
 class UnsafePdfAttachmentError(ArchiveWriteError):
     """A PDF write refused: replacing its tag files would harm another attachment."""
 
@@ -108,6 +116,16 @@ class ConfigurationError(ComicboxError, ValueError):
     """
 
 
+class UsageError(ConfigurationError):
+    """
+    Arguments that are each valid but cannot be used together.
+
+    Found only once the run starts, such as ``--id`` with a directory that
+    holds several comics. The CLI reports it as a usage error, as it does
+    the ones its parser finds.
+    """
+
+
 class ComicNotFoundError(ComicboxError, FileNotFoundError):
     """
     A comic path names nothing on disk.
@@ -119,6 +137,14 @@ class ComicNotFoundError(ComicboxError, FileNotFoundError):
 
 class MetadataError(ComicboxError):
     """Metadata could not be loaded or routed through the source pipeline."""
+
+
+class ImportFileError(MetadataError):
+    """An -i import file could not be read, or held nothing comicbox can parse."""
+
+
+class ValidationFailedError(MetadataError):
+    """A comic's metadata failed --validate against its format's schema."""
 
 
 class ExportError(ComicboxError):

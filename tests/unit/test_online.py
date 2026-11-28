@@ -5,9 +5,9 @@ from argparse import Namespace
 import pytest
 
 from comicbox.config import get_config
+from comicbox.config.online.credentials import resolve_credentials
 from comicbox.config.online.settings import CacheMode, Effort, MatchMode, Prompts
 from comicbox.formats.base.online.cli_overrides import CliOverrides
-from comicbox.formats.base.online.credentials import resolve_credentials
 
 # ------------------------------------------------------------- CLI overrides
 
@@ -45,6 +45,54 @@ def test_cli_overrides_reject_basic_auth_fields(entry: str) -> None:
 def test_cli_overrides_bad_syntax_errors() -> None:
     with pytest.raises(ValueError, match=r"<source>:<token>"):
         CliOverrides.from_auth_list(["nodelimiter"])
+
+
+_FAKE_TOKEN = "FAKE-TOKEN-0123456789"
+
+
+@pytest.mark.parametrize(
+    ("entry", "named"),
+    [
+        (f"comicvine:kye={_FAKE_TOKEN}", ("unknown field for comicvine",)),
+        (_FAKE_TOKEN, ()),
+    ],
+)
+def test_cli_overrides_errors_never_echo_the_value(
+    entry: str, named: tuple[str, ...]
+) -> None:
+    """The value is a token: an error must not print it, in a run or the doctor."""
+    with pytest.raises(ValueError, match="--auth") as exc_info:
+        CliOverrides.from_auth_list([entry])
+    message = str(exc_info.value)
+    assert _FAKE_TOKEN not in message
+    assert all(word in message for word in named)
+
+
+# Every place a token lands when an --auth entry is mistyped.
+_MISTYPED_AUTH = (
+    ("comicvine:FAKE-TOKEN-0000==", "unknown field for comicvine; valid: key, url"),
+    ("comicvine:kye=FAKE-TOKEN-0000", "unknown field for comicvine; valid: key, url"),
+    ("FAKE-TOKEN-0000:x", "unknown source; known: metron, comicvine, versedb"),
+    ("metorn:FAKE-TOKEN-0000", "unknown source; known: metron, comicvine, versedb"),
+    ("FAKE-TOKEN-0000", "has no source"),
+)
+
+
+@pytest.mark.parametrize(("entry", "says"), _MISTYPED_AUTH)
+def test_cli_overrides_errors_echo_nothing_typed(entry: str, says: str) -> None:
+    """
+    Name the entry's position and what is valid, never what was typed.
+
+    A user who forgets ``key=`` puts the token where the field name goes,
+    and a base64-style token ends in ``=``.
+    """
+    with pytest.raises(ValueError, match="--auth") as exc_info:
+        CliOverrides.from_auth_list(["metron:GOOD-FAKE-1111", entry])
+    message = str(exc_info.value)
+    assert "fake-token" not in message.lower()
+    assert "metorn" not in message
+    assert message.startswith("--auth entry 2: ")
+    assert says in message
 
 
 def test_cli_overrides_bare_value_is_the_api_token() -> None:

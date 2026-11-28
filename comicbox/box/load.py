@@ -3,22 +3,27 @@
 import json
 import os
 from collections.abc import Collection, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from traceback import format_exc
 from types import MappingProxyType
 from typing import Any
+from xml.parsers.expat import ExpatError
 
+import xmltodict
 from glom import Assign, glom
 from loguru import logger
 from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 from simplejson.errors import JSONDecodeError
 
 from comicbox.box.init import LoadedMetadata, SourceData
 from comicbox.box.sources import ComicboxSources
-from comicbox.exceptions import MetadataError
+from comicbox.exceptions import ImportFileError, MetadataError
 from comicbox.formats import MetadataFormats
 from comicbox.formats.base.schemas.cache import get_schema
+from comicbox.formats.base.schemas.error_store import unlogged_drops
 from comicbox.formats.sources import MetadataSources
 
 # The sources that are files in, or metadata of, the archive itself.
@@ -33,6 +38,28 @@ _TAG_SOURCE_NAMES = MappingProxyType(
         MetadataSources.ARCHIVE_PDF: "PDF metadata",
     }
 )
+
+
+def _is_structured(data: str | bytes | Mapping) -> bool:
+    """
+    Whether import data is well formed, whatever its tags.
+
+    Well-formed XML, or a YAML or JSON mapping, reads fine even when no
+    format finds a tag in it. Blank text holds nothing, as does a
+    mapping. Anything else is not metadata at all: YAML reads most text
+    as one scalar, so a document that is no mapping does not count.
+    """
+    if isinstance(data, Mapping):
+        return True
+    text = data.decode(errors="replace") if isinstance(data, bytes) else data
+    if not text.strip():
+        return True
+    with suppress(ExpatError, ValueError):
+        xmltodict.parse(text)
+        return True
+    with suppress(YAMLError, ValueError):
+        return isinstance(YAML(typ="safe").load(text), Mapping)
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,24 +224,27 @@ class ComicboxLoad(ComicboxSources):
     def _load_unknown_metadata(
         self, source: MetadataSources, data: str | bytes | Mapping
     ) -> tuple[Mapping | None, MetadataFormats | None]:
-        """Parse import data string from file trying many different file schemas."""
-        success_md = None
-        fmt = None
+        """
+        Parse import data string from file trying many different file schemas.
+
+        The filename format reads any string, so it is never guessed: it
+        is used only when the caller names it.
+        """
         for fmt in source.value.formats:
-            if not fmt.value.enabled:
+            if not fmt.value.enabled or fmt == MetadataFormats.FILENAME:
                 continue
             try:
-                if (success_md := self._call_load(source, fmt, data)) and glom(
-                    success_md, fmt.value.schema_class.ROOT_KEYPATH
-                ):
+                # Quietly: a format that does not fit drops everything.
+                with unlogged_drops():
+                    md = self._call_load(source, fmt, data)
+                if md and glom(md, fmt.value.schema_class.ROOT_KEYPATH):
                     logger.debug(f"Parsed {source.value.label} with {fmt.value.label}")
-                    break
+                    # Again, aloud: what the chosen format drops is news.
+                    return self._call_load(source, fmt, data), fmt
             except Exception as exc:
                 self._except_on_load(source, fmt, exc, level="DEBUG")
-        if not success_md:
-            reason = f"Unable to load {source.value.label}."
-            raise MetadataError(reason)
-        return success_md, fmt
+        reason = f"Unable to load {source.value.label}."
+        raise MetadataError(reason)
 
     def _load_metadata(
         self, source: MetadataSources, source_data: SourceData | None
@@ -230,17 +260,24 @@ class ComicboxLoad(ComicboxSources):
             if md and fmt:
                 return MappingProxyType(md), fmt
         except Exception as exc:
-            self._except_on_load(source, fmt, exc)
-            self._failed_loads.add((source, str(source_data.path)))
+            if not source_data.required:
+                self._except_on_load(source, fmt, exc)
+                self._failed_loads.add((source, str(source_data.path)))
+                return None, None
+            if not _is_structured(source_data.data):
+                # A file the user named that is no metadata at all: writing
+                # the comic without it is not what was asked for.
+                reason = f"Import file {source_data.path}: not metadata comicbox can read: {exc}"
+                raise ImportFileError(reason) from exc
+        if source_data.required:
+            # Read fine, but nothing in it: the run goes on without it.
+            logger.warning(f"Import file {source_data.path}: no tags comicbox can use.")
         return None, None
 
     def _set_loaded_metadata(self, source: MetadataSources) -> None:
-        source_metadata = self.get_source_metadata(source)
-        if not source_metadata:
-            return
         # Also populate the parsed_list
         loaded_list = []
-        for source_data in source_metadata:
+        for source_data in self.get_source_metadata(source) or ():
             md, fmt = self._load_metadata(source, source_data)
             if md:
                 path = (
@@ -251,10 +288,9 @@ class ComicboxLoad(ComicboxSources):
                 loaded_md = LoadedMetadata(md, path, fmt, source_data.from_archive)
                 loaded_list.append(loaded_md)
 
-        if loaded_list:
-            if source not in self._loaded:
-                self._loaded[source] = ()
-            self._loaded[source] += tuple(loaded_list)
+        # Stored even when nothing loaded, or every later call parses a
+        # broken tag file and warns about it again. _invalidate_source pops it.
+        self._loaded[source] = (*self._loaded.get(source, ()), *loaded_list)
 
     def get_carried_formats(self) -> CarriedFormats:
         """
@@ -279,7 +315,9 @@ class ComicboxLoad(ComicboxSources):
         try:
             if source not in self._loaded:
                 self._set_loaded_metadata(source)
-            return self._loaded.get(source)
+            return self._loaded.get(source) or None
+        except ImportFileError:
+            raise
         except Exception as exc:
             logger.warning(
                 f"{self._path} Parsing or Loading {source.value.label}: {exc}"

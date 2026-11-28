@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import sys
 import threading
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -50,15 +51,9 @@ from comicbox.events import (
     Skipped,
     SourceStarted,
 )
-
-# Historical import path for OnlineLookupAbortedError; defined in
-# comicbox.exceptions so it shares the ComicboxError base. The redundant
-# alias marks it as an explicit re-export for consumers of the old path.
-from comicbox.exceptions import (
-    OnlineLookupAbortedError as OnlineLookupAbortedError,  # noqa: PLC0414
-)
+from comicbox.exceptions import OnlineLookupAbortedError
 from comicbox.formats import FORMAT_REGISTRATIONS
-from comicbox.formats.base.online import outcome_stats
+from comicbox.formats.base.online import outcome_stats, retry
 from comicbox.formats.base.online.matcher import (
     OnlineMatcher,
     Resolution,
@@ -100,10 +95,6 @@ if TYPE_CHECKING:
     from comicbox.formats.base.online.profile import Candidate
     from comicbox.formats.base.online.selector import SelectorCallback, SelectorResult
     from comicbox.formats.base.online.sources.base import OnlineSource
-
-
-# Source factories let tests substitute mocks without monkey-patching imports.
-OnlineSourceFactory = "Callable[[Any, OnlineSettings], OnlineSource]"
 
 
 # Short-name → OnlineSource class. Kept centralized rather than declared
@@ -398,6 +389,21 @@ class ComicboxOnlineLookup(ComicboxOnlineCovers):
                 self._config.online.lookup
             )
         return self._online_session_state
+
+    def _lookup_cancelled(self) -> bool:
+        """
+        Whether this lookup should stop: the run aborted, or a cancel came.
+
+        Asked while a source's send waits (see `OnlineSource.cancellable`),
+        so it must be quick.
+        """
+        return retry.is_cancelled() or self._get_online_session_state().is_aborted()
+
+    def _raise_if_run_aborted(self) -> None:
+        """End this lookup when another box of the run has aborted it."""
+        if self._get_online_session_state().is_aborted():
+            reason = "online: run aborted"
+            raise OnlineLookupAbortedError(reason)
 
     def _session_online(self) -> OnlineSettings:
         """Read the live lookup policy onto this box's online settings."""
@@ -756,7 +762,14 @@ class ComicboxOnlineLookup(ComicboxOnlineCovers):
             enrich_candidates=source.enrich_prompt_candidates,
         )
         with type(self)._PROMPT_LOCK:  # noqa: SLF001 — class-level lock by design
-            return selector(self._build_profile(), candidates, ctx)
+            # A sibling may have answered abort while this one waited.
+            self._raise_if_run_aborted()
+            result = selector(self._build_profile(), candidates, ctx)
+            if result[0] == "abort":
+                # Marked inside the lock, so no sibling's prompt slips in
+                # before the abort is raised.
+                self._get_online_session_state().abort()
+            return result
 
     def _apply_session_action(
         self, source_name: str, action: str, payload: int | str | None
@@ -1085,6 +1098,10 @@ class ComicboxOnlineLookup(ComicboxOnlineCovers):
         carrying that reason. An embedding application needs the difference:
         a comic nobody looked at should be tried again, while one the source
         genuinely missed should not.
+
+        A real miss counts as a no-match in the end-of-run summary. It
+        emits no `NoMatch`: the event stream says it with the search's
+        own `SearchCompleted(n_candidates=0)`.
         """
         # Optional capability, read structurally: a source is whatever
         # implements search() and friends, and most never decline to search.
@@ -1093,6 +1110,7 @@ class ComicboxOnlineLookup(ComicboxOnlineCovers):
             outcome_stats.record_skip(source.name)
             self._emit(Skipped(path=path, source=source.name, reason=reason))
             return
+        outcome_stats.record_no_match(source.name)
         logger.info(
             f"online {source.name}: 0 candidates for {criteria_summary} "
             "(no matching issues in the database)"
@@ -1167,18 +1185,19 @@ class ComicboxOnlineLookup(ComicboxOnlineCovers):
         # directly for "issue N in volume V." --rematch bypasses this
         # path too (consistent with its "don't trust prior verdict"
         # intent).
-        if not online.lookup.rematch and self._try_series_cache_lookup(source):
-            return _SourceOutcome(applied=True)
-
-        # Single-flight the cold search. Under `-j N` the first N files of
-        # a cluster start together, all miss the cache and all pay for the
-        # same search; whoever leads releases the rest, which then find
-        # the resolved id waiting for them.
-        key = self._series_lead_key(source, online)
+        # The same step single-flights the cold search: under `-j N` the
+        # first N files of a cluster start together and all miss the
+        # cache; one leads the search and the rest wait for it, then find
+        # the resolved id. A leader releases however its search ended.
+        lead_key = None
+        if not online.lookup.rematch:
+            hit, lead_key = self._try_series_cache_lookup(source)
+            if hit:
+                return _SourceOutcome(applied=True)
         try:
             return _SourceOutcome(applied=self._search_path(source, online))
         finally:
-            self._release_series_lead(key)
+            self._release_series_lead(lead_key)
 
     def _series_cache_key(self, source: OnlineSource) -> tuple[str, str] | None:
         """
@@ -1196,59 +1215,62 @@ class ComicboxOnlineLookup(ComicboxOnlineCovers):
             return None
         return (source.name, _series_fingerprint(profile))
 
-    def _series_lead_key(
-        self, source: OnlineSource, online: OnlineSettings
-    ) -> tuple[str, str] | None:
-        """
-        Take leadership of this comic's series before a cold search, if free.
-
-        Returns the key to release afterwards, or None when there is
-        nothing to lead — no cache, no usable key, `--rematch` (every file
-        re-searches by definition), a plain dict (a sequential caller
-        cannot race anyway), or another worker already leading. That last
-        case is not a problem: the other worker holds a *different*
-        series, or this comic already waited for it in
-        `_try_series_cache_lookup` and came back unresolved.
-        """
-        cache = self._series_cache
-        if cache is None or online.lookup.rematch:
-            return None
-        key = self._series_cache_key(source)
-        if key is None or not lead_series(cache, key):
-            return None
-        return key
-
     def _release_series_lead(self, key: tuple[str, str] | None) -> None:
         """Hand leadership back after a cold search, however it ended."""
         if key is not None and self._series_cache is not None:
             release_series(self._series_cache, key)
 
-    def _try_series_cache_lookup(self, source: OnlineSource) -> bool:
+    def _try_series_cache_lookup(
+        self, source: OnlineSource
+    ) -> tuple[bool, tuple[str, str] | None]:
         """
-        Attempt the volume-scoped issue lookup; return True on hit + accept.
+        Attempt the volume-scoped issue lookup, or lead the series' search.
 
-        Cache miss, missing issue number, source-side failure, or a
-        stale-cache "issue not in this volume" response → return False so
-        the caller falls through to the cold-path search. The cache entry
-        is left alone in that case (first-writer-wins).
+        Returns ``(accepted, lead_key)``. ``accepted`` is True on a hit
+        that was accepted. Cache miss, missing issue number, source-side
+        failure, or a stale-cache "issue not in this volume" response
+        leave it False so the caller falls through to the cold-path
+        search. The cache entry is left alone in that case
+        (first-writer-wins).
 
-        A miss with another worker already resolving this same series
-        WAITS for it instead of racing it. That is the whole value of
-        series batching under `-j N`: without it the first N files of a
-        cluster all start cold, and the plan's measured "one search per
-        series" collapses back to "one search per worker".
+        On a miss this comic tries to lead its series first, in the same
+        step: ``lead_key`` is then the key the caller must release after
+        its search. Losing the lead means another worker is resolving
+        this very series, so this one WAITS for it instead of racing it,
+        then re-reads the cache. Still unresolved (the leader failed, was
+        aborted or matched nothing), it tries to lead again, so followers
+        search one at a time, each at most once. That is the whole value of series
+        batching under `-j N`: without it the first N files of a cluster
+        all start cold, and "one search per series" collapses back to
+        "one search per worker". Checking for a leader before trying to
+        lead let a follower pass the wait before the leader had led.
+
+        Nothing is led without a cache, a usable key or the single-flight
+        API (a plain dict from a sequential caller cannot race).
         """
         key = self._series_cache_key(source)
-        if key is None or self._series_cache is None:
-            return False
-        volume_id = self._series_cache.get(key)
-        if volume_id is None:
-            # Another worker may be resolving this very series; waiting
-            # for it is the whole value of batching under `-j N`.
-            await_series_leader(self._series_cache, key)
-            volume_id = self._series_cache.get(key)
-        if volume_id is None:
-            return False
+        cache = self._series_cache
+        if key is None or cache is None:
+            return False, None
+        volume_id = cache.get(key)
+        while volume_id is None:
+            if lead_series(cache, key):
+                return False, key
+            if not await_series_leader(cache, key):
+                # No single-flight API (a plain dict), or the leader is
+                # wedged past the timeout: search independently.
+                return False, None
+            # The leader may have been aborted rather than resolved.
+            self._raise_if_run_aborted()
+            # A leader that resolved nothing hands the search on: back to
+            # lead-or-wait, so the next search is one follower's, not a
+            # burst of all of them while the source is failing. Each
+            # comic leads at most once, so this ends.
+            volume_id = cache.get(key)
+        return self._accept_from_series_cache(source, volume_id), None
+
+    def _accept_from_series_cache(self, source: OnlineSource, volume_id: int) -> bool:
+        """Ask the source for this issue in the cached volume; accept a hit."""
         profile = self._build_profile()
         try:
             candidate = source.lookup_issue(volume_id, profile.issue)
@@ -1346,6 +1368,7 @@ class ComicboxOnlineLookup(ComicboxOnlineCovers):
         applied_any = False
         satisfied = False
         for source in active_sources:
+            self._raise_if_run_aborted()
             if self._should_skip_first_wins(source, online, satisfied=satisfied):
                 logger.info(
                     f"online {source.name}: skipped (first-wins satisfied; "
@@ -1357,7 +1380,15 @@ class ComicboxOnlineLookup(ComicboxOnlineCovers):
             # can take, including the explicit-id, stored-id and
             # series-cache fast paths that never reach a SearchStarted.
             self._emit(SourceStarted(path=path, source=source.name))
-            outcome = self._lookup_one_source(source, online)
+            # Structural, as `search_skip_reason` is: most sources have no
+            # long wait before a send to cut short.
+            cancellable = getattr(source, "cancellable", None)
+            with (
+                cancellable(self._lookup_cancelled)
+                if cancellable is not None
+                else nullcontext()
+            ):
+                outcome = self._lookup_one_source(source, online)
             applied_any = applied_any or outcome.applied
             satisfied = satisfied or outcome.applied or outcome.claimed
         return applied_any

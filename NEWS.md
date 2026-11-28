@@ -1,5 +1,54 @@
 # 📰 News
 
+## v5.8.0
+
+### 💥 Breaking Changes
+
+> [!WARNING]
+>
+> - Half issues are .5: `1/2` or `½` is issue 0.5, not 1, and sorts differently.
+> - Each `-Q` is one step quieter, and never louder than `general.loglevel`.
+> - A read-only comic is refused instead of rewritten.
+> - An `auto_threshold` outside 0 to 1 is a config error.
+> - Library: `preload_resolution(action="manual")` needs a `path`.
+
+### ♻️ Changed
+
+- Starts about half a second faster with the PDF extra, and reads every page of
+  a CB7 many times faster.
+- A write's tagger stamp keeps the other lines of notes instead of replacing
+  them all.
+
+### 🐛 Fixed
+
+- MetronInfo no longer relabels or drops tag ids on write.
+- `--id` refuses a directory of several comics instead of tagging them all as
+  one issue.
+- `--import` of an unrecognised file no longer writes its text into series and
+  title.
+- Names differing only by case, such as `Stan Lee` and `STAN LEE`, keep both's
+  roles and ids.
+- Library: a manual issue id answered in a prompt no longer tags later issues of
+  the series.
+- Failed exports and extractions, unreadable `-i` files and bad `-x` ranges fail
+  instead of exiting 0, and `--validate` checks the whole batch.
+- `-X` no longer writes a cover over a comic or another comic's cover, and
+  extracted pages sharing a name no longer overwrite each other.
+- Converting comics whose names differ only by case no longer overwrites one,
+  and conversions keep file mode and owner.
+- Ctrl-C under `-j N` stops promptly, and a prompt at end of input aborts
+  instead of looping.
+- ComicInfo `-1` reads as unset, and CoMet, ComicBookInfo and MetronInfo write
+  only what their schemas allow.
+- Reading lists no longer tag two volumes or two different issues for one entry,
+  and match variant covers.
+- Metron stays paced behind a proxy error, and a Comic Vine outage reports a
+  failed search, not no match.
+
+### 🔒 Security
+
+- A malformed `--auth` entry's error no longer prints the token.
+
 ## v5.7.1
 
 ### ✨ Added

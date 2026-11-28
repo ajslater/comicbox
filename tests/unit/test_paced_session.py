@@ -287,11 +287,14 @@ def test_a_response_without_rate_limit_headers_is_bucketed_by_status(
     nginx or from Anubis — whose challenge and deny pages are both HTTP
     200 HTML. The gate's own handling of a header-less response is
     unchanged: it still opens, because a server that never throttles is
-    the other thing this looks like.
+    the other thing this looks like, as long as the answer is JSON.
     """
     from loguru import logger as loguru_logger
 
-    session, _adapter = _paged(gate, [Reply(issue_page([issue_row(1)]), headers={})])
+    json_only = {"Content-Type": "application/json"}
+    session, _adapter = _paged(
+        gate, [Reply(issue_page([issue_row(1)]), headers=json_only)]
+    )
 
     messages, handler_id = _warnings()
     try:
@@ -305,6 +308,70 @@ def test_a_response_without_rate_limit_headers_is_bucketed_by_status(
     assert gate.observes == 1
     assert gate._state is GateState.OPEN
     assert sum("no X-RateLimit-* headers" in m for m in messages) == 1
+
+
+def _bare_response(status: int, content_type: str | None) -> Any:
+    """Build a response with no rate-limit headers, as a proxy or Anubis sends."""
+    import requests
+
+    response = requests.Response()
+    response.status_code = status
+    if content_type is not None:
+        response.headers["Content-Type"] = content_type
+    response.request = requests.Request(
+        "GET", "https://metron.cloud/api/issue/"
+    ).prepare()
+    return response
+
+
+@pytest.mark.parametrize(
+    ("status", "content_type"),
+    [
+        (200, "text/html; charset=utf-8"),
+        (502, "text/html"),
+        (503, None),
+        (500, "application/json"),
+    ],
+    ids=["challenge-page", "proxy-error", "bare-503", "json-5xx"],
+)
+def test_a_bare_answer_that_is_not_the_api_leaves_the_gate_unknown(
+    status: int, content_type: str | None
+) -> None:
+    """
+    B16: one bot-check page as the first response unpaced every worker.
+
+    A header-less answer turns pacing off only when it looks like the API
+    answering: a 2xx with a JSON body. Anything else leaves the gate
+    UNKNOWN, which keeps serializing until a real answer arrives.
+    """
+    gate = RateGate(default_limit=20)
+
+    paced_session._feed_gate(gate, _bare_response(status, content_type))
+
+    assert gate._state is GateState.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    ["application/json", "application/json; charset=utf-8", "application/vnd.api+json"],
+)
+def test_a_bare_json_answer_still_opens_the_gate(content_type: str) -> None:
+    """A server that never throttles answers JSON without the headers."""
+    gate = RateGate(default_limit=20)
+
+    paced_session._feed_gate(gate, _bare_response(200, content_type))
+
+    assert gate._state is GateState.OPEN
+
+
+def test_a_bare_answer_is_still_counted_when_it_teaches_nothing() -> None:
+    gate = RateGate(default_limit=20)
+
+    paced_session._feed_gate(gate, _bare_response(200, "text/html"))
+
+    api = outcome_stats.api_snapshot()["metron"]
+    assert api.unthrottled == {200: 1}
+    assert sum(api.requests.values()) == 1
 
 
 def test_a_header_less_429_cools_down_without_teaching_the_gate(
@@ -606,3 +673,82 @@ def test_a_failing_page_observer_cannot_break_a_send(gate: _RecordingGate) -> No
 
     assert [issue.id for issue in issues] == [1]
     assert gate.observes == 1
+
+
+# ------------------------------------------- a forgotten day still spent (F1)
+
+_WORKERS = 4
+
+
+class _ArrivalGate(RateGate):
+    """A real gate that records each send's arrival before it may wait."""
+
+    def __init__(self) -> None:
+        super().__init__(default_limit=20)
+        self.arrived = threading.Semaphore(0)
+
+    @override
+    def acquire(self, abort: Callable[[], bool] | None = None) -> float:
+        self.arrived.release()
+        return super().acquire(abort)
+
+
+def test_after_a_forget_a_spent_day_costs_one_request() -> None:
+    """
+    F1: a reused gate sent one request per worker into a spent day.
+
+    `forget_sustained` left the gate PACED at its learned burst limit, so
+    every worker of the next run was admitted before the first answer
+    could say the day was still spent: N 429s, enough at -j 30 for
+    Metron's ban. A fresh process's gate is UNKNOWN and sends one. The
+    fake server holds its answer until every worker has reached the gate,
+    so the unfixed gate admits them all deterministically.
+    """
+    from mokkari.exceptions import RateLimitError
+
+    gate = _ArrivalGate()
+    gate.observe(
+        burst_limit=30, burst_remaining=30, sustained_limit=5000, sustained_remaining=0
+    )
+    gate.forget_sustained()
+    spent_day = {
+        "X-RateLimit-Burst-Limit": "30",
+        "X-RateLimit-Burst-Remaining": "29",
+        "X-RateLimit-Sustained-Limit": "5000",
+        "X-RateLimit-Sustained-Remaining": "0",
+        "Retry-After": "3600",
+    }
+
+    first = threading.Lock()
+
+    def answer(_request: Any) -> Reply:
+        if first.acquire(blocking=False):  # hold only the first answer
+            for _ in range(_WORKERS):
+                assert gate.arrived.acquire(timeout=10)
+        return Reply(status_code=429, headers=spent_day)
+
+    session = _session(gate)
+    adapter = install(session, answer)
+    start = threading.Barrier(_WORKERS)
+    outcomes: list[type[BaseException]] = []
+    lock = threading.Lock()
+
+    def worker() -> None:
+        start.wait(timeout=10)
+        try:
+            session.issues_list(params={"series_id": 7})
+        except (OnlineLookupAbortedError, RateLimitError) as exc:
+            with lock:
+                outcomes.append(type(exc))
+
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(_WORKERS)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+
+    assert not any(thread.is_alive() for thread in threads)
+    assert len(adapter.urls) == 1
+    # The one sent gets the 429; the rest stop at the gate on the day.
+    assert len(outcomes) == _WORKERS
+    assert outcomes.count(OnlineLookupAbortedError) == _WORKERS - 1
