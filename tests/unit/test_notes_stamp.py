@@ -324,3 +324,39 @@ def test_each_notes_format_round_trips_the_kept_text(fmt: MetadataFormats) -> No
         notes = cb.to_dict()["comicbox"]["notes"]
     assert notes.endswith(f"\n{kept}")
     assert notes.startswith(f"Tagged with {_TAGGER} on ")
+
+
+# --- review follow-up ---------------------------------------------------------
+
+
+def _write_on(day: int, notes: str, **write: Any) -> dict:
+    """Stamp on the given day of December 2026, write ComicInfo, read it back."""
+
+    class _Day:
+        @staticmethod
+        def now(tz: Any = None) -> datetime:
+            del tz
+            return datetime(2026, 12, day, 9, 0, tzinfo=UTC)
+
+    stamp_module.datetime = _Day  # the autouse fixture restores the module
+    with Comicbox(config=_config(**write)) as cb:
+        cb.add_metadata(
+            json.dumps({"comicbox": {"series": {"name": "Foo"}, "notes": notes}}),
+            MetadataFormats.COMICBOX_JSON,
+        )
+        written = cb.to_string(MetadataFormats.COMIC_INFO)
+    with Comicbox() as cb:
+        cb.add_metadata(written, MetadataFormats.COMIC_INFO)
+        return cb.to_dict()["comicbox"]
+
+
+@pytest.mark.parametrize("day", [1, 19, 20, 31])
+@pytest.mark.parametrize(
+    "notes",
+    ["x", "Bought on 2020-01-01 12:00:00 at the con", _CT_STAMP],
+    ids=["no-kept-date", "kept-date", "comictagger"],
+)
+def test_the_stamps_own_time_reads_back_on_any_day(day: int, notes: str) -> None:
+    """The reader's day class stopped at 19: days 20 to 31 read None, or a kept date."""
+    md = _write_on(day, notes)
+    assert md["updated_at"] == datetime(2026, 12, day, 9, 0, tzinfo=UTC)

@@ -22,6 +22,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from comicbox.box.computed.notes import STAMP_DATE_EXP, STAMP_TIME_EXP
 from comicbox.box.computed.pages import ComicboxComputedPages
 from comicbox.enums.comicbox import IdSources
 from comicbox.formats.base.fields.time_fields import DateTimeField
@@ -38,7 +39,7 @@ from comicbox.identifiers.urns import parse_urn_identifier, to_urn_string
 _DATETIME_FIELD = DateTimeField()
 
 # The timestamp the notes reader takes for updated_at.
-_TIMESTAMP_EXP = r"[12]\d{3}-[012]\d-[0-3]\d[ T][012]\d:\d{2}:\d{2}\S*"
+_TIMESTAMP_EXP = rf"{STAMP_DATE_EXP}[ T]{STAMP_TIME_EXP}"
 # Each part comicbox may write, separated by one space, in this order.
 _OWN_LINE_RE = re.compile(
     r"(?:Tagged with \S+(?: \S+)?)?"

@@ -195,6 +195,8 @@
   all, fails the comic instead of a warning and a write without it. One that
   holds no tags gives one warning naming it, and a quoted `-i` pattern that
   matches no file fails the comic instead of being skipped.
+- A stamp written on the 20th to the 31st of a month reads back its time,
+  where comicbox read none, or another date found later in the notes.
 
 ### 🔒 Security
 
