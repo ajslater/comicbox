@@ -413,3 +413,20 @@ def test_deleting_tagger_does_not_edit_a_kept_line() -> None:
     """A kept ComicTagger line is read again: -D tagger does not remove its tagger."""
     md = _write_on(1, _CT_STAMP, delete_keys=frozenset({"tagger"}))
     assert md["tagger"] == "ComicTagger 1.3.2a5"
+
+
+def test_a_fixtures_stamp_carries_its_urns() -> None:
+    """The export tests ignore notes, so the stamp's urns for a fixture are pinned here."""
+    from tests.const import TEST_METADATA_DIR
+
+    path = TEST_METADATA_DIR / "comicbox.yaml"
+    config = _config()
+    config.comicbox.convert = Namespace(import_paths=(str(path),))
+    with Comicbox(config=config) as cb:
+        notes = cb.to_dict()["comicbox"]["notes"]
+    stamp, kept = notes.split("\n")
+    assert stamp == _STAMP
+    assert kept == (
+        "Tagged with comicbox dev on 1970-01-01T00:00:00Z [Issue ID 145269]"
+        " [CVDB145269] urn:comicvine:145269"
+    )
