@@ -81,8 +81,14 @@ them so you never have to:
 - **Notes mining** — the heavily-abused Notes field is parsed for embedded data
   (tagger, timestamps, identifiers, and web links) that formats don't otherwise
   carry. On a write comicbox stamps the tagger, timestamp and identifiers on the
-  first line of notes, replacing only its own earlier stamp line; anything else
-  in notes stays below it (`--no-stamp-notes` leaves notes untouched).
+  first line of notes. It replaces only lines of its own stamp's shape: an
+  earlier stamp, a line of readable urns alone, a bare `on <timestamp>`, and
+  short lines such as `Tagged with love`. Every other line stays below it, its
+  text unchanged, though mixed line breaks become one kind and ComicInfo and
+  MetronInfo read tabs back as spaces (`--no-stamp-notes` leaves notes
+  untouched). Kept lines are read again on the next pass, so deleting `tagger`,
+  `updated_at` or `date` does not edit them: a kept ComicTagger line still gives
+  its tagger. `-D notes` removes notes whole.
 - **Liberal value parsing** — fuzzy, caseless values for enum-like fields (Age
   Rating, Format, credit roles) are accepted, tidied to Title Case, and
   converted to each output format's own enum on write.

@@ -324,3 +324,115 @@ def test_each_notes_format_round_trips_the_kept_text(fmt: MetadataFormats) -> No
         notes = cb.to_dict()["comicbox"]["notes"]
     assert notes.endswith(f"\n{kept}")
     assert notes.startswith(f"Tagged with {_TAGGER} on ")
+
+
+# --- review follow-up ---------------------------------------------------------
+
+
+def _write_on(
+    monkeypatch: pytest.MonkeyPatch, day: int, notes: str, **write: Any
+) -> dict:
+    """Stamp on the given day of December 2026, write ComicInfo, read it back."""
+
+    class _Day:
+        @staticmethod
+        def now(tz: Any = None) -> datetime:
+            del tz
+            return datetime(2026, 12, day, 9, 0, tzinfo=UTC)
+
+    monkeypatch.setattr(stamp_module, "datetime", _Day)
+    with Comicbox(config=_config(**write)) as cb:
+        cb.add_metadata(
+            json.dumps({"comicbox": {"series": {"name": "Foo"}, "notes": notes}}),
+            MetadataFormats.COMICBOX_JSON,
+        )
+        written = cb.to_string(MetadataFormats.COMIC_INFO)
+    with Comicbox() as cb:
+        cb.add_metadata(written, MetadataFormats.COMIC_INFO)
+        return cb.to_dict()["comicbox"]
+
+
+@pytest.mark.parametrize("day", [1, 19, 20, 31])
+@pytest.mark.parametrize(
+    "notes",
+    ["x", "Bought on 2020-01-01 12:00:00 at the con", _CT_STAMP],
+    ids=["no-kept-date", "kept-date", "comictagger"],
+)
+def test_the_stamps_own_time_reads_back_on_any_day(
+    monkeypatch: pytest.MonkeyPatch, day: int, notes: str
+) -> None:
+    """The reader's day class stopped at 19: days 20 to 31 read None, or a kept date."""
+    md = _write_on(monkeypatch, day, notes)
+    assert md["updated_at"] == datetime(2026, 12, day, 9, 0, tzinfo=UTC)
+
+
+def test_a_long_run_of_spaces_reads_in_linear_time() -> None:
+    """`Tagged with` and 200,000 spaces took about 120 s; it is kept on every write."""
+    import time
+
+    started = time.process_time()
+    # Text after the spaces, or the loader strips them off.
+    notes = _stamp("Tagged with" + " " * 200_000 + "x")
+    # CPU time, generous: linear is well under a second, quadratic minutes.
+    assert time.process_time() - started < 10
+    assert notes
+    assert notes.startswith("Tagged with comicbox 5.7.2 on ")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "[Issue ID 145269]",
+        "Tagged with ComicTagger [Issue ID 140529]",
+        "Tagged with ComicTagger on 2022-04-16 15:52:26. [Issue ID 140529]",
+        "[Issue ID 145269] urn:metron:999",
+    ],
+    ids=["alone", "after-tagger", "comictagger-short", "beside-another-urn"],
+)
+def test_an_issue_id_with_no_comic_vine_urn_beside_it_is_kept(line: str) -> None:
+    """Comicbox never writes `[Issue ID n]` without its comicvine urn."""
+    first, second, third = _three_writes(line)
+    assert first.endswith(f"\n{line}")
+    assert _untimed(first) == _untimed(second) == _untimed(third)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        (
+            "Tagged with comicbox 5.7.1 on 2026-11-01T10:00:00Z [Issue ID 145269]"
+            " urn:comicvine:145269"
+        ),
+        "[Issue ID 145269] urn:comicvine:issue:145269",
+        "Tagged with comicbox",
+        "on 2026-11-01T10:00:00Z",
+    ],
+    ids=["whole-stamp", "issue-id-with-its-urn", "tagger-alone", "time-alone"],
+)
+def test_the_shapes_comicbox_writes_stay_its_own(line: str) -> None:
+    assert _stamp(line) == _STAMP
+
+
+def test_deleting_tagger_does_not_edit_a_kept_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A kept ComicTagger line is read again: -D tagger does not remove its tagger."""
+    md = _write_on(monkeypatch, 1, _CT_STAMP, delete_keys=frozenset({"tagger"}))
+    assert md["tagger"] == "ComicTagger 1.3.2a5"
+
+
+def test_a_fixtures_stamp_carries_its_urns() -> None:
+    """The export tests ignore notes, so the stamp's urns for a fixture are pinned here."""
+    from tests.const import TEST_METADATA_DIR
+
+    path = TEST_METADATA_DIR / "comicbox.yaml"
+    config = _config()
+    config.comicbox.convert = Namespace(import_paths=(str(path),))
+    with Comicbox(config=config) as cb:
+        notes = cb.to_dict()["comicbox"]["notes"]
+    stamp, kept = notes.split("\n")
+    assert stamp == _STAMP
+    assert kept == (
+        "Tagged with comicbox dev on 1970-01-01T00:00:00Z [Issue ID 145269]"
+        " [CVDB145269] urn:comicvine:145269"
+    )

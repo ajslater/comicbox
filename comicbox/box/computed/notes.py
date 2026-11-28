@@ -73,8 +73,16 @@ _NOTES_TAGGER_RE = re.compile(
     r"(?:Tagged\s(?:with|by)\s(?P<tagger>\w+" + _NOTES_TAGGER_VERSION_EXP + "))",
     flags=re.IGNORECASE,
 )
+# The date and time of a stamp, shared with the stamp's own-line shape. The
+# day once read [01]\d, so a stamp written on the 20th to the 31st gave no
+# updated_at, or one from some other " on <date>" later in the notes.
+STAMP_DATE_EXP = r"[12]\d{3}-[012]\d-[0-3]\d"
+STAMP_TIME_EXP = r"[012]\d:\d{2}:\d{2}\S*"
+# (?<!\s): a match starts where a run of whitespace does. Without it each
+# position inside a long run started a match that crossed the rest of it, so
+# `Tagged with` and 200,000 spaces took about two minutes to read.
 _NOTES_UPDATED_AT_RE = re.compile(
-    r"(?:\s+on\s(?P<updated_at>[12]\d{3}-[012]\d-[01]\d[\sT](?:[012]\d:\d{2}:\d{2}\S*)?))",
+    rf"(?:(?<!\s)\s+on\s(?P<updated_at>{STAMP_DATE_EXP}[\sT](?:{STAMP_TIME_EXP})?))",
     flags=re.IGNORECASE,
 )
 # Every name and alias a source answers to, so the multi-word ones ("Comic

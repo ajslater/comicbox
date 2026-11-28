@@ -30,7 +30,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-import comicbox.box  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from comicbox.doctor.online import _PROXY_VARS
 from comicbox.formats.base.online import warn_once
 

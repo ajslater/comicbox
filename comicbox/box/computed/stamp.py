@@ -1,15 +1,31 @@
 """
 Comicbox Computed tagger, updated_at and notes stamps.
 
-The notes stamp replaces only comicbox's own lines of notes. A whole line
-that fits the stamp's shape, ``Tagged with <one or two tokens>[ on
-<timestamp>][ [Issue ID <key>]][ urn:...]*``, or the part of that shape
-comicbox writes when the tagger or updated_at key is deleted (urns alone,
-for one), is the stamp's own and is replaced. Every other line is kept
-byte for byte, below the new stamp, one line break between, in the line
-break the notes already use. A line of the stamp's shape that holds a urn
-comicbox cannot read as an identifier is kept too, so nothing unreadable
-is discarded.
+The notes stamp replaces only comicbox's own lines of notes. A line is its
+own when, stripped, all of it is, in this order, each part optional and
+separated by one space:
+
+    Tagged with <one or two tokens>
+    on <YYYY-MM-DD>[ T]<HH:MM:SS...>
+    [Issue ID <key>]
+    urn:... urn:...
+
+and it is not empty, every urn on it reads as an identifier, and an
+``[Issue ID <key>]`` on it has a Comic Vine urn beside it. Those are
+exactly the lines comicbox writes, with or without the tagger and
+updated_at keys deleted: ``Tagged with <tagger>`` alone, ``on <ts>``
+alone and urns alone included, so short lines of that shape a person
+wrote, such as ``Tagged with love``, are replaced too.
+
+Every other line is kept below the new stamp, the text of each line
+unchanged, joined by one kind of line break: CRLF when the notes hold
+one, else LF, so mixed breaks become one kind. Blank lines at both ends
+are trimmed and no trailing break is kept. A line holding a urn that is
+no identifier, or an ``[Issue ID]`` with no Comic Vine urn, is kept, so
+nothing unreadable is discarded. Formats store the result as they store
+any notes: comicbox YAML and JSON read it back as written; ComicInfo and
+MetronInfo read it back with CRLF as LF and each tab as a space, as XML
+readers do.
 
 What that costs, accepted: an old stamp line with text appended to it, a
 stamp missing parts with text appended, and a stamp whose tagger is three
@@ -22,6 +38,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from comicbox.box.computed.notes import STAMP_DATE_EXP, STAMP_TIME_EXP
 from comicbox.box.computed.pages import ComicboxComputedPages
 from comicbox.enums.comicbox import IdSources
 from comicbox.formats.base.fields.time_fields import DateTimeField
@@ -38,12 +55,12 @@ from comicbox.identifiers.urns import parse_urn_identifier, to_urn_string
 _DATETIME_FIELD = DateTimeField()
 
 # The timestamp the notes reader takes for updated_at.
-_TIMESTAMP_EXP = r"[12]\d{3}-[012]\d-[0-3]\d[ T][012]\d:\d{2}:\d{2}\S*"
+_TIMESTAMP_EXP = rf"{STAMP_DATE_EXP}[ T]{STAMP_TIME_EXP}"
 # Each part comicbox may write, separated by one space, in this order.
 _OWN_LINE_RE = re.compile(
     r"(?:Tagged with \S+(?: \S+)?)?"
     rf"(?:(?:^| )on {_TIMESTAMP_EXP})?"
-    r"(?:(?:^| )\[Issue ID \w+\])?"
+    r"(?P<issue_id>(?:^| )\[Issue ID \w+\])?"
     r"(?P<urns>(?:(?:^| )urn:\S+)*)"
 )
 _LINE_BREAK_RE = re.compile(r"\r?\n")
@@ -54,8 +71,12 @@ def _is_own_line(line: str) -> bool:
     text = line.strip()
     if not text or not (match := _OWN_LINE_RE.fullmatch(text)):
         return False
+    sources = [parse_urn_identifier(urn)[0] for urn in match.group("urns").split()]
     # A urn that is no identifier would be lost with the line.
-    return all(parse_urn_identifier(urn)[0] for urn in match.group("urns").split())
+    if not all(sources):
+        return False
+    # comicbox writes [Issue ID n] only beside its Comic Vine urn.
+    return not match.group("issue_id") or IdSources.COMICVINE in sources
 
 
 def _kept_notes(notes: str | None) -> tuple[str, str]:
