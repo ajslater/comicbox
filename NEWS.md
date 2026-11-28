@@ -1,210 +1,53 @@
 # 📰 News
 
-## v5.7.2
+## v5.8.0
+
+### 💥 Breaking Changes
+
+> [!WARNING]
+>
+> - Half issues are .5: `1/2` or `½` is issue 0.5, not 1, and sorts differently.
+> - Each `-Q` is one step quieter, and never louder than `general.loglevel`.
+> - A read-only comic is refused instead of rewritten.
+> - An `auto_threshold` outside 0 to 1 is a config error.
+> - Library: `preload_resolution(action="manual")` needs a `path`.
 
 ### ♻️ Changed
 
-- A write's tagger stamp replaces only lines of its own shape in notes and keeps
-  every other line below it, where it replaced all of notes. An old stamp line
-  with other text on it is kept whole, so the notes hold two stamps; a short
-  line of the stamp's shape, such as `Tagged with love`, a bare `on <timestamp>`
-  or urns alone, is replaced. Deleting `tagger`, `updated_at` or `date` does not
-  edit kept lines, which are read again; `-D notes` removes them.
-- A half issue is .5 in every format: issue `1/2` or `½` is number 0.5 and
-  `5 1/2` or `5½` is 5.5, with no suffix, where they were number 1 with suffix
-  `/2`, or no number with suffix `½`. The parsed number of an existing half
-  issue changes from 1 to 0.5, which changes its sort order and the issue number
-  codex stores.
-- ComicBookInfo reads a text or fractional issue as an issue name, as other
-  formats do: `1/2` is 0.5, `1.5` is 1.5 and `1a` is 1 with suffix `a`, where
-  they were dropped or read as 1. A whole issue reads as before.
-- Starts about half a second faster with the PDF extra installed. A broken PDF
-  install warns when a PDF is first opened instead of on every run.
-- Each `-Q` logs less: `-Q` hides info lines, `-QQ` success lines, `-QQQ`
-  warnings and `-QQQQ` errors, one step earlier than before, and `-Q` no longer
-  logs more than a quieter `general.loglevel`.
-- `comicbox rl` logs at `general.loglevel` and counts `-Q` as `comicbox` does,
-  so each `-Q` count logs one step more than before.
-- Extracting or reading every page of a CB7 is many times faster.
-- A Comic Vine search for an unnumbered comic counts every page of a volume's
-  issues against the effort budget, which caps the requests it sends; before,
-  one counted call could send five.
-- Under `-j N`, comics of one series that start together search once instead of
-  once each.
-- Library: `ReadOnlyComicError` and `DuplicateMemberError` are no longer kinds
-  of `UnwritableFormatError`; they sit beside it under `ArchiveWriteError`.
+- Starts about half a second faster with the PDF extra, and reads every page of
+  a CB7 many times faster.
+- A write's tagger stamp keeps the other lines of notes instead of replacing
+  them all.
 
 ### 🐛 Fixed
 
-- `--validate` fails an invalid comic and goes on to the rest of the batch
-  instead of ending the run there. It passes over `-m` metadata, imports of no
-  known format and free-text archive comments instead of failing on them, and
-  counts a malformed JSON or YAML file as invalid, not a crash.
-- A failed export, page extraction or cover extraction fails its file and the
-  run exits 1, instead of logging and exiting 0.
-- `-X` fails a comic instead of writing its cover over an archive or PDF
-  comicbox can open (a comic, but also a zip, epub, tar, 7z or rar), or over
-  another comic's cover from the same run, whether `-d` names a file or a
-  directory: comics whose covers share a file name now save the first cover and
-  fail the rest, where later covers silently replaced it. Any other existing
-  file is still replaced.
-- Extracting pages that share a name in two folders of a comic saves every page
-  instead of overwriting: the first keeps its name, and each later one is named
-  by its page index, zero-padded to the page count's digits, a hyphen and the
-  name (`05-01.jpg`, prefixed again if a page has that name), the same on every
-  run.
-- Library: `write_metadata` and `bulk_write` report nothing written, with the
-  dry-run payload, when the config sets `general.dry_run`.
-- A credit, character, tag or other name spelled in two cases, such as
-  `Stan Lee` and `STAN LEE`, keeps the roles and ids of both spellings in
-  comicbox YAML, JSON and `to_dict()` instead of only one's.
-- Reprints with no series or issue that the name can be read as, such as
-  `(2019)` and `(2020)`, are all kept instead of only the last. Reprints of one
-  issue with different ids from one database are kept apart, and merged reprints
-  keep every database's id.
-- A bare number for tags, genres, stories or series groups, such as
-  `tags: 1984`, is read as one name instead of dropped silently. A mapping, a
-  nested list or `true` there is dropped with a warning instead of read as a
-  name or not at all.
-- A link to a Grand Comics Database sub-page, such as `issue/123/cover/4/`,
-  reads as issue 123 instead of issue 4. A GCD or Metron link to a page comicbox
-  doesn't know, such as a publisher, brand or reading list, adds no issue id.
-- An unrecognised Manga or BlackAndWhite value, such as `maybe`, is dropped with
-  a warning instead of read and written back as No. `y`, and `YesAndRightToLeft`
-  in BlackAndWhite or comicbox `manga`, now read as Yes.
-- Library: `AdditiveMerger` concatenates tuples and unions frozensets instead of
-  dropping one side.
-- `--import` of a file whose name no format claims, such as `tags.xml`, reads
-  its real format instead of writing its text into the series and title as a
-  filename, and an unreadable one is skipped with a warning.
-- `rl write-arcs` no longer tags two volumes of an issue for one entry with no
-  start year, and `combine` and `from-arcs` keep a row with only a volume number
-  apart from two volumes it fits.
-- `rl write-arcs` no longer tags two comics with different ids from one database
-  for one entry that finds them by cover year or volume, and names the ids; its
-  summary says the entry "fits more than one issue". `combine` keeps a repeated
-  row with no start year apart from two volumes it fits.
-- `rl match` and `write-arcs` find variant covers and printings whose barcode
-  differs from the list's.
-- `rl from-arcs` reads every tag format, as `match` and `write-arcs` do,
-  whatever the config's `read.formats`, `metadata` and `delete_keys` say.
-- Reading lists saved as UTF-16 or UTF-32 with a byte order mark, as Windows
-  "Unicode" files are, are read.
-- `rl fetch` refuses a compressed download that ends early instead of reading
-  part of a list.
-- `rl convert` no longer reports as `lost` what a format adds, such as a CBL's
-  file source.
-- A `.cbl` whose reading list holds only text no longer stops a batch of `rl`
-  commands, and one that declares entities is refused for its entities.
-- `rl match` name variants compose: `The Bladehawk (2016) TPB` finds
-  `Bladehawk`.
-- `rl match` lists a comic with the entry's id but a far cover year as refused.
-- ComicInfo `-1` counts, volumes and dates read as unset, not as 1.
-- Numbers with a decimal comma or thousands separator are dropped with a warning
-  instead of cut to their first digits. A number before a slash is still read: a
-  `4.5/5` rating is 4.5 and a `1999/2000` year is 1999.
-- MetronInfo leaves out zero issue and volume counts and prices with no country,
-  which its schema rejects.
-- ComicBookInfo leaves out an issue that is not a whole number, such as `1.5`,
-  instead of writing issue 1.
-- CoMet reads and writes cover credits.
-- A CoMet `<creator>`, or any `Creator` credit, converts to MetronInfo role
-  `Other` instead of `Chief Creative Officer`.
-- CoMet leaves out an issue that is not a whole number and warns when it has no
-  title, which its schema requires.
-- PDF author metadata includes Plot, Story, Translator and Author credits.
-- Filenames write a half issue as `½` and any other `/` in an issue as `+`
-  instead of inventing a title from what follows the `/`.
-- Converting two comics whose names differ only by case and suffix at once no
-  longer overwrites one with the other on a case-insensitive disk.
-- A conversion or PDF write keeps the comic's file mode and owner, and a
-  conversion is on disk before `delete_orig` removes the original.
-- A read-only comic is refused, never rewritten, whatever its layout.
-- A CBT holding one page name twice is refused instead of converted with a page
-  lost.
-- `Comicbox.get_pages()` without an end page returns every page, not none.
-- A malformed `-x` page range, such as `1-3`, is a usage error instead of a
-  traceback.
-- `--id` refuses a directory under `-r` that holds more than one comic, with the
-  same `comicbox: error:` message and exit status 2 as two input paths.
-- Ctrl-C or an abort under `-j N` stops the run promptly: no further files,
-  prompts or searches, and no waiting out rate-limit retries or Metron's pacing.
-- A prompt with stdin at end of input (`< /dev/null`, cron) aborts instead of
-  looping forever.
-- MetronInfo no longer relabels tag ids as another database's on write, and
-  writes Comic Vine tag ids.
-- MetronInfo with no stated primary source flags the source most tag ids use, so
-  a file with Metron and Comic Vine issue ids but Comic Vine tag ids keeps them.
-  A file holds one tag id source; tag ids of the others are left out.
-- On Python 3.11, a Metron reading-list fetch error no longer prints a
-  traceback.
-- Tag files written together carry the same `updated_at` and notes stamp.
-- A tag file that does not parse is read and warned about once per comic.
-- Library: `get_cover_paths()` and `extract_covers()` follow metadata added with
-  `add_metadata()` or `add_source()`, or set with `set_internal_metadata()`.
-- `compute.pages` gives macOS resource forks no ComicInfo page entries and drops
-  entries past the last page, with a warning naming the bookmark and page types
-  that go with them.
-- `comicbox doctor` warns about each config value a run ignores or defaults,
-  such as an invalid format key, merge order source or cache ttl, and about the
-  removed Metron `user` and `pass` keys.
-- `general.loglevel` takes a level name in any case, such as `debug`; anything
-  but a level name or a whole number 0 or more is a one-line config error, and a
-  doctor failure, instead of a traceback on every run.
-- `online.cache.mode`, in a config file or `COMICBOX_ONLINE__CACHE__MODE`, takes
-  a bare or quoted `on`, `off`, `yes`, `no`, `true` or `false` instead of
-  failing every run on a bare `on` or `off`.
-- An `auto_threshold` outside 0 to 1, such as 95, is a config error instead of
-  silently never, or always, auto-writing.
-
-- Library: a manual issue id answered in an `OnlineSession` prompt tags only
-  that comic instead of every later issue of its series.
-  `preload_resolution(action='manual')` takes the `path` of the one comic it
-  answers and refuses to run without one.
-- Library: an `OnlineSession` run after one that spent Metron's daily quota
-  looks it up afresh instead of stopping at once, or skipping new searches,
-  until the process restarts.
-- Library: a process forked after an online lookup builds its own Comic Vine and
-  VerseDB connections instead of sharing its parent's, and no longer hangs on a
-  Metron lock held at the fork.
-- A Comic Vine search that found nothing while an issue list failed, as in an
-  outage or with the hourly budget spent, is reported as a failed search instead
-  of no match.
-- Metron requests stay paced when a proxy error or bot-check page answers first.
-- The end-of-run HTTP summary lists a source whose every request failed to
-  connect, as in an IP ban.
-- Library: a Metron `RateLimited` event carries the wait comicbox applies, the
-  server's up to 5 minutes or a minute without one, instead of 0.
-- The end-of-run summary counts a search that found nothing as a no-match.
-- Library: the run estimate prices a Metron comic at 4 requests, counting the
-  cover search and the series detail, instead of 2.
-- Library: `OnlineSession.cancel()` also ends that session's lookups waiting for
-  Metron's pacing, instead of letting them run to completion.
-- Urls made from ids found in tags or genres are written in the same order on
-  every run, and an id in tags wins over one for the same database in genres.
-- A reading list downloaded as several gzip members reads them all instead of
-  only the first. Zero bytes or whitespace after a compressed download are
-  ignored, and anything else after its end is refused.
-- Library: `OnlineSession.tag()` and `tag_many()` take `str` paths, and
-  `preload_resolution(action="manual")` refuses an empty path.
-- `-x` with an empty, reversed, signed or three-part range is a usage error, and
-  a range that starts past a comic's last page fails that comic, instead of
-  exiting 0 with nothing extracted. An end past the last page still extracts to
-  the last page.
-- Library: `extract_pages` reads an end below 0 as the last page, as `get_pages`
-  does, instead of extracting nothing or one page short.
-- An `-i` import file (or `convert.import_paths` from a config file, the
-  environment or a library caller) that cannot be read, or is not metadata at
-  all, fails the comic instead of a warning and a write without it. One that
-  holds no tags gives one warning naming it, and a quoted `-i` pattern that
-  matches no file fails the comic instead of being skipped.
-- A stamp written on the 20th to the 31st of a month reads back its time, where
-  comicbox read none, or another date found later in the notes.
+- MetronInfo no longer relabels or drops tag ids on write.
+- `--id` refuses a directory of several comics instead of tagging them all as
+  one issue.
+- `--import` of an unrecognised file no longer writes its text into series and
+  title.
+- Names differing only by case, such as `Stan Lee` and `STAN LEE`, keep both's
+  roles and ids.
+- Library: a manual issue id answered in a prompt no longer tags later issues of
+  the series.
+- Failed exports and extractions, unreadable `-i` files and bad `-x` ranges fail
+  instead of exiting 0, and `--validate` checks the whole batch.
+- `-X` no longer writes a cover over a comic or another comic's cover, and
+  extracted pages sharing a name no longer overwrite each other.
+- Converting comics whose names differ only by case no longer overwrites one,
+  and conversions keep file mode and owner.
+- Ctrl-C under `-j N` stops promptly, and a prompt at end of input aborts
+  instead of looping.
+- ComicInfo `-1` reads as unset, and CoMet, ComicBookInfo and MetronInfo write
+  only what their schemas allow.
+- Reading lists no longer tag two volumes or two different issues for one entry,
+  and match variant covers.
+- Metron stays paced behind a proxy error, and a Comic Vine outage reports a
+  failed search, not no match.
 
 ### 🔒 Security
 
-- A malformed `--auth` entry's error, in a run or `comicbox doctor`, no longer
-  prints the token.
+- A malformed `--auth` entry's error no longer prints the token.
 
 ## v5.7.1
 
