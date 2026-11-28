@@ -360,3 +360,16 @@ def test_the_stamps_own_time_reads_back_on_any_day(day: int, notes: str) -> None
     """The reader's day class stopped at 19: days 20 to 31 read None, or a kept date."""
     md = _write_on(day, notes)
     assert md["updated_at"] == datetime(2026, 12, day, 9, 0, tzinfo=UTC)
+
+
+def test_a_long_run_of_spaces_reads_in_linear_time() -> None:
+    """`Tagged with` and 200,000 spaces took about 120 s; it is kept on every write."""
+    import time
+
+    started = time.process_time()
+    # Text after the spaces, or the loader strips them off.
+    notes = _stamp("Tagged with" + " " * 200_000 + "x")
+    # CPU time, generous: linear is well under a second, quadratic minutes.
+    assert time.process_time() - started < 10
+    assert notes
+    assert notes.startswith("Tagged with comicbox 5.7.2 on ")
