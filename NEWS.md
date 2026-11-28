@@ -4,11 +4,12 @@
 
 ### ♻️ Changed
 
-- A write's tagger stamp replaces only its own earlier stamp line in notes and
-  keeps every other line below it, where it replaced all of notes. An old stamp
-  line with other text on it is kept whole, so the notes hold two stamps.
-  Deleting `tagger`, `updated_at` or `date` does not edit kept lines, which are
-  read again; `-D notes` removes them.
+- A write's tagger stamp replaces only lines of its own shape in notes and keeps
+  every other line below it, where it replaced all of notes. An old stamp line
+  with other text on it is kept whole, so the notes hold two stamps; a short
+  line of the stamp's shape, such as `Tagged with love`, a bare `on <timestamp>`
+  or urns alone, is replaced. Deleting `tagger`, `updated_at` or `date` does not
+  edit kept lines, which are read again; `-D notes` removes them.
 - A half issue is .5 in every format: issue `1/2` or `½` is number 0.5 and
   `5 1/2` or `5½` is 5.5, with no suffix, where they were number 1 with suffix
   `/2`, or no number with suffix `½`. The parsed number of an existing half
@@ -197,8 +198,8 @@
   all, fails the comic instead of a warning and a write without it. One that
   holds no tags gives one warning naming it, and a quoted `-i` pattern that
   matches no file fails the comic instead of being skipped.
-- A stamp written on the 20th to the 31st of a month reads back its time,
-  where comicbox read none, or another date found later in the notes.
+- A stamp written on the 20th to the 31st of a month reads back its time, where
+  comicbox read none, or another date found later in the notes.
 
 ### 🔒 Security
 
