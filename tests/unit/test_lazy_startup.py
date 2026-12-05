@@ -64,7 +64,7 @@ def test_reading_a_comic_does_not_load_schema_validators() -> None:
 )
 def test_a_run_never_imports_the_versedb_sdk(code: str) -> None:
     """
-    Loading the VerseDB SDK's endpoints costs about 0.8 s (1,011 models).
+    Loading the VerseDB SDK's endpoints costs over a second (1,246 models).
 
     Only building a VerseDB client pays it, so neither an offline run nor
     importing the online machinery may.

@@ -324,6 +324,34 @@
         "verified_at": "2026-11-17T23:57:40+00:00"
       }
     ],
+    "collects": [],
+    "collected_in": [
+      {
+        "id": 55684,
+        "slug": "the-zoo-part-one",
+        "series_id": 139382,
+        "issue_number": "1",
+        "name": "The Zoo, Part One",
+        "cover_date": "2024-12-01",
+        "release_date": "2024-10-09",
+        "foc_date": "2024-09-16",
+        "is_unreleased": false,
+        "cover_url": "https://media.versedb.com/uploads/issues/the-zoo-part-one-55684/the-zoo-part-one-55684-1790103782-cover_lg.webp",
+        "images": {
+          "thumb": "https://media.versedb.com/uploads/issues/the-zoo-part-one-55684/the-zoo-part-one-55684-1790103782-thumb.webp",
+          "cover_sm": "https://media.versedb.com/uploads/issues/the-zoo-part-one-55684/the-zoo-part-one-55684-1790103782-cover_sm.webp",
+          "cover_md": "https://media.versedb.com/uploads/issues/the-zoo-part-one-55684/the-zoo-part-one-55684-1790103782-cover_md.webp",
+          "cover_lg": "https://media.versedb.com/uploads/issues/the-zoo-part-one-55684/the-zoo-part-one-55684-1790103782-cover_lg.webp"
+        },
+        "is_reprint": false,
+        "content_rating_label": "12+",
+        "min_age": 12,
+        "is_nsfw": false,
+        "average_rating": 5,
+        "series": null,
+        "name_i18n": {}
+      }
+    ],
     "name_i18n": {}
   }
 }

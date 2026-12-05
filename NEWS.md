@@ -1,5 +1,11 @@
 # 📰 News
 
+## v5.8.1
+
+### 🧑‍💻 Developer
+
+- Requires versedb 1.1 and httpx 0.28.1.
+
 ## v5.8.0
 
 ### 💥 Breaking Changes
