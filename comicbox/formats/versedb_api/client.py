@@ -28,8 +28,8 @@ What this adds on top of the SDK:
 - The hourly budget from ``X-RateLimit-*``, for the doctor and Codex.
 
 `versedb` is imported inside functions only: its endpoint modules load all
-1,011 of its model modules, about 0.8 s, so the exception classes here can be
-imported without paying for it.
+of its model modules (1,246 in versedb 1.1.0), over a second, so the
+exception classes here can be imported without paying for it.
 """
 
 from __future__ import annotations
