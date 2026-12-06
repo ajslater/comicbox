@@ -68,6 +68,7 @@ Documentation = "https://comicbox.readthedocs.io"
 Source = "https://github.com/ajslater/comicbox"
 
 [project.optional-dependencies]
+jxl = ["pillow-jxl-plugin~=1.3"]
 pdf = ["comicbox-pdffile~=1.1.2"]
 
 [project.scripts]

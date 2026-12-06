@@ -29,7 +29,7 @@ def test_pillow_without_jxl_is_ok_with_a_note(monkeypatch: pytest.MonkeyPatch) -
     _without(monkeypatch, ".jxl")
     (row,) = images.check_pillow(DoctorContext())
     assert row.status is Status.OK
-    assert row.detail.endswith("no jxl codec")
+    assert row.detail.endswith("no jxl codec: pip install 'comicbox[jxl]'")
     assert "jpeg" in row.detail
 
 

@@ -176,3 +176,24 @@ def test_default_config_rebuilds_when_the_environment_changes(
 def test_args_never_come_from_the_memo() -> None:
     """Only the unparameterized build is shared."""
     assert get_config(Namespace(comicbox=Namespace())) is not get_config()
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "import comicbox",
+        "import comicbox.box",
+        (
+            "from comicbox.box import Comicbox\n"
+            "from tests.const import CIX_CBZ_SOURCE_PATH\n"
+            "with Comicbox(CIX_CBZ_SOURCE_PATH) as cb:\n"
+            "    cb.to_dict()\n"
+            "    cb.get_page_count()"
+        ),
+    ],
+    ids=["import", "box", "read_cbz"],
+)
+def test_reading_a_comic_loads_no_image_codecs(code: str) -> None:
+    """Only hashing a cover loads Pillow or the GPL JPEG XL plugin."""
+    packages = {name.split(".")[0] for name in _modules_loaded_by(code)}
+    assert not packages & {"PIL", "pillow_jxl"}

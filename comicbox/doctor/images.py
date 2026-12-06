@@ -9,11 +9,13 @@ from __future__ import annotations
 
 from functools import partial
 from io import BytesIO
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from comicbox.box.archive.init import IMAGE_EXTS
 from comicbox.doctor.packages import dist_version, pinned, reinstall_hint
 from comicbox.doctor.result import CheckResult, Status
+from comicbox.images import JXL_EXTRA_FIX, register_codecs
 from comicbox.version import PACKAGE_NAME
 
 if TYPE_CHECKING:
@@ -24,8 +26,9 @@ if TYPE_CHECKING:
 SECTION = "Images (online cover matching)"
 
 # Pillow's wheels ship no JPEG XL codec at all, so a missing one is a
-# note on a healthy row, not a warning every install would show.
-_OPTIONAL_EXTS = frozenset({"jxl"})
+# note on a healthy row, not a warning every install would show. Each
+# maps to the install that adds its codec.
+_OPTIONAL_EXTS = MappingProxyType({"jxl": JXL_EXTRA_FIX})
 
 _row = partial(CheckResult, SECTION)
 
@@ -42,6 +45,7 @@ def check_pillow(_ctx: DoctorContext) -> Iterator[CheckResult]:
             fix=reinstall_hint("pillow"),
         )
         return
+    register_codecs()
     Image.init()
     registered = Image.registered_extensions()
     missing = [ext for ext in IMAGE_EXTS if f".{ext}" not in registered]
@@ -59,7 +63,7 @@ def check_pillow(_ctx: DoctorContext) -> Iterator[CheckResult]:
         registered[f".{ext}"].lower() for ext in IMAGE_EXTS if ext not in missing
     )
     notes = [" ".join(codecs)]
-    notes.extend(f"no {ext} codec" for ext in missing)
+    notes.extend(f"no {ext} codec: {_OPTIONAL_EXTS[ext]}" for ext in missing)
     yield _row("Pillow", Status.OK, found=found, detail=" · ".join(notes))
 
 

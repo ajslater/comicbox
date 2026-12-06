@@ -30,6 +30,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 from loguru import logger
 
+from comicbox.images import register_codecs
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
@@ -125,6 +127,7 @@ def compute_phash(image_bytes: bytes) -> str:
     """Return the pHash of an image as a 16-digit lowercase hex string."""
     from PIL import Image
 
+    register_codecs()
     with Image.open(BytesIO(image_bytes)) as img:
         return _hex(phash_int(img))
 
@@ -181,6 +184,7 @@ def search_hashes(image_bytes: bytes) -> tuple[SearchHash, ...]:
     """
     from PIL import Image, ImageOps
 
+    register_codecs()
     with Image.open(BytesIO(image_bytes)) as img:
         # pHash converts to grayscale itself; doing it once here saves
         # repeating the full-size conversion for each half.
