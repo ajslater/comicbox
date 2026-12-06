@@ -195,13 +195,17 @@ pip install comicbox[jxl]
 
 ### Dependencies
 
-Comicbox needs no binary dependencies for CBZ, CBT, and CB7. Reading or
+Comicbox needs no binary dependencies for CBZ, CBT, and CB7. 
+
+#### RAR
+Reading or
 converting **CBR** archives requires RARLAB's `unrar` binary on your `PATH`
 (`brew install rar` on macOS, `unrar` from Debian's non-free). rarfile falls
 back to bsdtar and 7-Zip, but through rarfile 4.5 bsdtar can't extract RAR at
 all, and 7-Zip builds without the RAR codec can't either. `comicbox doctor` says
 whether this host can read CBRs.
 
+#### PDF
 The optional PDF extra pulls in
 [pymupdf-lite](https://pypi.org/project/pymupdf-lite/), PyMuPDF without its
 layout-analysis engine. It ships wheels with a bundled libmupdf for glibc Linux
