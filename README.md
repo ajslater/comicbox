@@ -45,7 +45,8 @@ as a standalone command line tool for organizing a comic library.
 | PDF       |  ✅  | ✅ embedded metadata |
 
 CBR extraction and conversion require RARLAB's `unrar` binary on your `PATH`.
-PDF support is an optional extra: `pip install comicbox[pdf]`.
+PDF support is an optional extra: `pip install comicbox[pdf]`. Matching JPEG XL
+covers online is another: `pip install comicbox[jxl]`.
 
 ### 🏷️ Metadata Formats
 
@@ -183,6 +184,13 @@ For PDF support, install the `pdf` extra:
 
 ```sh
 pip install comicbox[pdf]
+```
+
+To match JPEG XL covers online, install the `jxl` extra. Its codec,
+`pillow-jxl-plugin`, is GPL-3.0-or-later.
+
+```sh
+pip install comicbox[jxl]
 ```
 
 ### Dependencies

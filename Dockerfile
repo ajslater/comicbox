@@ -9,6 +9,7 @@ RUN apt-get clean \
     && apt-get update \
     && apt-get install --no-install-recommends -y \
         bash \
+        cmake \
         unrar \
         zlib1g \
     && apt-get clean \
