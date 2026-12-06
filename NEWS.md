@@ -1,6 +1,6 @@
 # 📰 News
 
-## v5.9.0 - JXL
+## v5.9.0 - JpegXL
 
 ### ✨ Added
 
