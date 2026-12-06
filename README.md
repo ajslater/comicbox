@@ -228,6 +228,17 @@ pip compiles it, which needs a C/C++ toolchain; see the
 To use the full `pymupdf` instead, see
 [PDFFile's README](https://github.com/ajslater/pdffile#full-pymupdf).
 
+#### JPEG XL
+
+The optional JPEG XL extra pulls in
+[pillow-jxl-plugin](https://pypi.org/project/pillow-jxl-plugin/), which gives
+Pillow a JPEG XL codec with libjxl bundled. Comicbox reads comics with JPEG XL
+pages without it; only matching their covers online needs it. It ships wheels
+for Python up to 3.14 on Linux (glibc and musl), macOS, and Windows. Anywhere
+else, Python 3.15 included, pip compiles it, which needs CMake, a C++ compiler,
+and Rust. `comicbox doctor` lists `jxl` among Pillow's codecs when it is
+installed.
+
 ## ⌨️ Command Line
 
 Comicbox ships a thorough, self-documenting CLI. Run:
