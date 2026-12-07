@@ -94,9 +94,10 @@ def check_requirements(_ctx: DoctorContext) -> Iterator[CheckResult]:
     Check every base requirement's installed version against its pin.
 
     Extras are left to their feature row (the PDF row checks
-    comicbox-pdffile), so one problem never counts twice. A broken
-    transitive dependency surfaces in the feature rows as an import error
-    naming the module, which says more than a version would.
+    comicbox-pdffile, the JPEG XL row pillow-jxl-plugin), so one problem
+    never counts twice. A broken transitive dependency surfaces in the
+    feature rows as an import error naming the module, which says more
+    than a version would.
     """
     try:
         requirements = _requirements()

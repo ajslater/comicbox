@@ -17,6 +17,8 @@ from comicbox.formats.base.online.cover_hash import compute_phash
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from comicbox.doctor.result import CheckResult
+
 
 @pytest.fixture(autouse=True)
 def _fresh_registration() -> Iterator[None]:
@@ -26,12 +28,14 @@ def _fresh_registration() -> Iterator[None]:
     images.register_codecs.cache_clear()
 
 
-def _fail_plugin_import(monkeypatch: pytest.MonkeyPatch) -> None:
+def _fail_plugin_import(
+    monkeypatch: pytest.MonkeyPatch, error: type[ImportError] = ModuleNotFoundError
+) -> None:
     """Make the plugin's import fail and Pillow lack the codec it registers."""
 
     def no_plugin(name: str) -> None:
         reason = f"No module named {name!r}"
-        raise ModuleNotFoundError(reason, name=name)
+        raise error(reason, name=name)
 
     monkeypatch.setattr(images, "import_module", no_plugin)
     registered = dict(Image.registered_extensions())
@@ -70,8 +74,65 @@ def test_missing_plugin_returns_the_error(monkeypatch: pytest.MonkeyPatch) -> No
     assert images.register_codecs() is error  # cached: imported once
 
 
-def test_missing_plugin_is_ok_in_the_doctor(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_plugin_is_ok_in_the_pillow_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _fail_plugin_import(monkeypatch)
     (row,) = doctor_images.check_pillow(DoctorContext())
     assert row.status is Status.OK
-    assert row.detail.endswith("no jxl codec: pip install 'comicbox[jxl]'")
+    assert row.detail.endswith("no jxl codec")
+
+
+# -- the doctor's JPEG XL row ---------------------------------------------
+
+
+def _jxl_row() -> CheckResult:
+    (row,) = doctor_images.check_jxl(DoctorContext())
+    assert row.name == "JPEG XL"
+    return row
+
+
+def _installed(monkeypatch: pytest.MonkeyPatch, version: str = "1.3.8") -> None:
+    monkeypatch.setattr(doctor_images, "dist_version", lambda _name: version)
+
+
+def test_jxl_absent_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    _installed(monkeypatch, "")
+    row = _jxl_row()
+    assert row.status is Status.OFF
+    assert not row.status.is_failure
+    assert row.detail == "pillow-jxl-plugin not installed"
+    assert row.fix == "pip install 'comicbox[jxl]'"
+
+
+def test_jxl_installed_is_ok() -> None:
+    pytest.importorskip("pillow_jxl")
+    row = _jxl_row()
+    assert row.status is Status.OK
+    assert str(row.found).startswith("pillow-jxl-plugin ")
+    assert row.detail == "codec registered"
+
+
+def test_jxl_wrong_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    _installed(monkeypatch, "0.9.0")
+    row = _jxl_row()
+    assert row.status is Status.WRONG_VERSION
+    assert row.detail.startswith("comicbox requires pillow-jxl-plugin")
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [(ModuleNotFoundError, Status.MISSING), (ImportError, Status.MISCONFIGURED)],
+    ids=["module_gone", "wont_load"],
+)
+def test_jxl_installed_but_broken_carries_the_error(
+    monkeypatch: pytest.MonkeyPatch, error: type[ImportError], status: Status
+) -> None:
+    """Installed but not importable: telling the user to install it is wrong."""
+    _installed(monkeypatch)
+    _fail_plugin_import(monkeypatch, error)
+    row = _jxl_row()
+    assert row.status is status
+    assert row.status.is_failure
+    assert row.detail == "can't import pillow_jxl: No module named 'pillow_jxl'"
+    assert row.fix.startswith("pip install --force-reinstall 'pillow-jxl-plugin")
