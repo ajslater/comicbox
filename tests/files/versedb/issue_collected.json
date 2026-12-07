@@ -168,6 +168,93 @@
         "verified_at": null
       }
     ],
+    "collects": [
+      {
+        "id": 33974,
+        "slug": "reinstated-1-of-4",
+        "series_id": 54159,
+        "issue_number": "1",
+        "name": "Reinstated! 1 of 4",
+        "cover_date": "2001-09-01",
+        "release_date": "2001-10-03",
+        "foc_date": null,
+        "is_unreleased": false,
+        "cover_url": "https://media.versedb.com/uploads/issues/reinstated-1-of-4-33974/reinstated-1-of-4-33974-1790662561-cover_lg.webp",
+        "images": {
+          "thumb": "https://media.versedb.com/uploads/issues/reinstated-1-of-4-33974/reinstated-1-of-4-33974-1790662561-thumb.webp",
+          "cover_sm": "https://media.versedb.com/uploads/issues/reinstated-1-of-4-33974/reinstated-1-of-4-33974-1790662561-cover_sm.webp",
+          "cover_md": "https://media.versedb.com/uploads/issues/reinstated-1-of-4-33974/reinstated-1-of-4-33974-1790662561-cover_md.webp",
+          "cover_lg": "https://media.versedb.com/uploads/issues/reinstated-1-of-4-33974/reinstated-1-of-4-33974-1790662561-cover_lg.webp"
+        },
+        "is_reprint": false,
+        "content_rating_label": null,
+        "min_age": null,
+        "is_nsfw": false,
+        "average_rating": 0,
+        "series": {
+          "id": 54159,
+          "name": "G.I. Joe",
+          "slug": "gi-joe-2001",
+          "start_year": 2001,
+          "end_year": 2003,
+          "volume_number": null,
+          "publication_type": "regular_series",
+          "format": "Standard",
+          "cached_issues_count": 43,
+          "cover_url": "https://media.versedb.com/uploads/series/gi-joe-2001-54159/gi-joe-2001-54159-g5cc5j-cover_lg.webp",
+          "images": {
+            "cover_sm": "https://media.versedb.com/uploads/series/gi-joe-2001-54159/gi-joe-2001-54159-g5cc5j-cover_sm.webp",
+            "cover_md": "https://media.versedb.com/uploads/series/gi-joe-2001-54159/gi-joe-2001-54159-g5cc5j-cover_md.webp",
+            "cover_lg": "https://media.versedb.com/uploads/series/gi-joe-2001-54159/gi-joe-2001-54159-g5cc5j-cover_lg.webp"
+          },
+          "publisher_name": "Image Comics"
+        },
+        "name_i18n": {}
+      },
+      {
+        "id": 224605,
+        "slug": "gi-joe-54159-6",
+        "series_id": 54159,
+        "issue_number": "6",
+        "name": "Reckonings, Part 1 of 4",
+        "cover_date": "2002-05-01",
+        "release_date": "2002-05-01",
+        "foc_date": null,
+        "is_unreleased": false,
+        "cover_url": "https://media.versedb.com/uploads/issues/gi-joe-54159-6-224605/gi-joe-54159-6-224605-tgqjcq-cover_lg.webp",
+        "images": {
+          "thumb": "https://media.versedb.com/uploads/issues/gi-joe-54159-6-224605/gi-joe-54159-6-224605-tgqjcq-thumb.webp",
+          "cover_sm": "https://media.versedb.com/uploads/issues/gi-joe-54159-6-224605/gi-joe-54159-6-224605-tgqjcq-cover_sm.webp",
+          "cover_md": "https://media.versedb.com/uploads/issues/gi-joe-54159-6-224605/gi-joe-54159-6-224605-tgqjcq-cover_md.webp",
+          "cover_lg": "https://media.versedb.com/uploads/issues/gi-joe-54159-6-224605/gi-joe-54159-6-224605-tgqjcq-cover_lg.webp"
+        },
+        "is_reprint": false,
+        "content_rating_label": null,
+        "min_age": null,
+        "is_nsfw": false,
+        "average_rating": 0,
+        "series": {
+          "id": 54159,
+          "name": "G.I. Joe",
+          "slug": "gi-joe-2001",
+          "start_year": 2001,
+          "end_year": 2003,
+          "volume_number": null,
+          "publication_type": "regular_series",
+          "format": "Standard",
+          "cached_issues_count": 43,
+          "cover_url": "https://media.versedb.com/uploads/series/gi-joe-2001-54159/gi-joe-2001-54159-g5cc5j-cover_lg.webp",
+          "images": {
+            "cover_sm": "https://media.versedb.com/uploads/series/gi-joe-2001-54159/gi-joe-2001-54159-g5cc5j-cover_sm.webp",
+            "cover_md": "https://media.versedb.com/uploads/series/gi-joe-2001-54159/gi-joe-2001-54159-g5cc5j-cover_md.webp",
+            "cover_lg": "https://media.versedb.com/uploads/series/gi-joe-2001-54159/gi-joe-2001-54159-g5cc5j-cover_lg.webp"
+          },
+          "publisher_name": "Image Comics"
+        },
+        "name_i18n": {}
+      }
+    ],
+    "collected_in": [],
     "name_i18n": {}
   }
 }

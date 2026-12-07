@@ -1,5 +1,15 @@
 # 📰 News
 
+## v5.9.0 - JpegXL
+
+### ✨ Added
+
+- Cover matching reads JPEG XL covers with the optional `comicbox[jxl]` extra.
+
+### 🧑‍💻 Developer
+
+- Requires versedb 1.1 and httpx 0.28.1.
+
 ## v5.8.0
 
 ### 💥 Breaking Changes

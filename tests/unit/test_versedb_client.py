@@ -283,6 +283,19 @@ def test_sdk_endpoints_still_take_the_keywords_comicbox_passes() -> None:
         assert used <= available[name], (name, sorted(used - available[name]))
 
 
+@pytest.mark.parametrize("name", ["issue_regular", "issue_manga", "issue_collected"])
+def test_every_recorded_issue_detail_parses_in_the_sdk(make_client, name: str) -> None:
+    """
+    Drift guard: a key the SDK newly requires fails here for every recording.
+
+    versedb 1.1.0 made ``collects`` and ``collected_in`` required, and only
+    the one recording the default transport serves showed it.
+    """
+    payload = fixture(name)
+    client, _ = make_client(_always(Reply(payload)))
+    assert client.issue(payload["data"]["id"]) == payload
+
+
 def test_a_failing_cache_still_returns_the_fetched_payload(
     make_client, tmp_path: Path
 ) -> None:

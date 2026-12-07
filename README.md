@@ -45,7 +45,8 @@ as a standalone command line tool for organizing a comic library.
 | PDF       |  ✅  | ✅ embedded metadata |
 
 CBR extraction and conversion require RARLAB's `unrar` binary on your `PATH`.
-PDF support is an optional extra: `pip install comicbox[pdf]`.
+PDF support is an optional extra: `pip install comicbox[pdf]`. Matching JPEG XL
+covers online is another: `pip install comicbox[jxl]`.
 
 ### 🏷️ Metadata Formats
 
@@ -185,14 +186,26 @@ For PDF support, install the `pdf` extra:
 pip install comicbox[pdf]
 ```
 
+To match JPEG XL covers online, install the `jxl` extra. Its codec,
+`pillow-jxl-plugin`, is GPL-3.0-or-later.
+
+```sh
+pip install comicbox[jxl]
+```
+
 ### Dependencies
 
-Comicbox needs no binary dependencies for CBZ, CBT, and CB7. Reading or
-converting **CBR** archives requires RARLAB's `unrar` binary on your `PATH`
-(`brew install rar` on macOS, `unrar` from Debian's non-free). rarfile falls
-back to bsdtar and 7-Zip, but through rarfile 4.5 bsdtar can't extract RAR at
-all, and 7-Zip builds without the RAR codec can't either. `comicbox doctor` says
-whether this host can read CBRs.
+Comicbox needs no binary dependencies for CBZ, CBT, and CB7.
+
+#### RAR
+
+Reading or converting **CBR** archives requires RARLAB's `unrar` binary on your
+`PATH` (`brew install rar` on macOS, `unrar` from Debian's non-free). rarfile
+falls back to bsdtar and 7-Zip, but through rarfile 4.5 bsdtar can't extract RAR
+at all, and 7-Zip builds without the RAR codec can't either. `comicbox doctor`
+says whether this host can read CBRs.
+
+#### PDF
 
 The optional PDF extra pulls in
 [pymupdf-lite](https://pypi.org/project/pymupdf-lite/), PyMuPDF without its
@@ -214,6 +227,17 @@ pip compiles it, which needs a C/C++ toolchain; see the
 
 To use the full `pymupdf` instead, see
 [PDFFile's README](https://github.com/ajslater/pdffile#full-pymupdf).
+
+#### JPEG XL
+
+The optional JPEG XL extra pulls in
+[pillow-jxl-plugin](https://pypi.org/project/pillow-jxl-plugin/), which gives
+Pillow a JPEG XL codec with libjxl bundled. Comicbox reads comics with JPEG XL
+pages without it; only matching their covers online needs it. It ships wheels
+for Python up to 3.14 on Linux (glibc and musl), macOS, and Windows. Anywhere
+else, Python 3.15 included, pip compiles it, which needs CMake, a C++ compiler,
+and Rust. `comicbox doctor` lists `jxl` among Pillow's codecs when it is
+installed.
 
 ## ⌨️ Command Line
 

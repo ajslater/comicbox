@@ -309,18 +309,20 @@ def test_a_leftover_copy_is_removed_by_a_tail_write(tmp_path: Path) -> None:
     assert not leftover.exists()
 
 
-@pytest.mark.skipif(not hasattr(os, "listxattr"), reason="no os.listxattr")
 def test_the_copy_keeps_extended_attributes(tmp_path: Path) -> None:
     """E3: a user attribute was dropped with the old file."""
+    # In the body, not a skipif, so type checkers on every platform narrow os.
+    if not hasattr(os, "listxattr"):
+        pytest.skip("no os.listxattr")
     path = _odd_zip(tmp_path / "odd.cbz")
     try:
-        os.setxattr(path, "user.comicbox.test", b"kept")  # ty: ignore[missing-attribute]
+        os.setxattr(path, "user.comicbox.test", b"kept")
     except OSError:
         pytest.skip("this filesystem takes no extended attributes")
 
     assert _retag(path).written
 
-    assert os.getxattr(path, "user.comicbox.test") == b"kept"  # ty: ignore[missing-attribute]
+    assert os.getxattr(path, "user.comicbox.test") == b"kept"
 
 
 def test_extended_attributes_are_kept_through_os_alone(
