@@ -1,5 +1,11 @@
 # 📰 News
 
+## v5.9.1
+
+### ✨ Added
+
+- `comicbox doctor` reports the JPEG XL extra on its own row.
+
 ## v5.9.0 - JpegXL
 
 ### ✨ Added

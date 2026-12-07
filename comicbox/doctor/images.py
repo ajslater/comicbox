@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from functools import partial
 from io import BytesIO
-from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from comicbox.box.archive.init import IMAGE_EXTS
@@ -26,9 +25,10 @@ if TYPE_CHECKING:
 SECTION = "Images (online cover matching)"
 
 # Pillow's wheels ship no JPEG XL codec at all, so a missing one is a
-# note on a healthy row, not a warning every install would show. Each
-# maps to the install that adds its codec.
-_OPTIONAL_EXTS = MappingProxyType({"jxl": JXL_EXTRA_FIX})
+# note on a healthy row, not a warning every install would show. The
+# JPEG XL row says how to add it.
+_OPTIONAL_EXTS = frozenset({"jxl"})
+_JXL_DIST = "pillow-jxl-plugin"
 
 _row = partial(CheckResult, SECTION)
 
@@ -63,8 +63,46 @@ def check_pillow(_ctx: DoctorContext) -> Iterator[CheckResult]:
         registered[f".{ext}"].lower() for ext in IMAGE_EXTS if ext not in missing
     )
     notes = [" ".join(codecs)]
-    notes.extend(f"no {ext} codec: {_OPTIONAL_EXTS[ext]}" for ext in missing)
+    notes.extend(f"no {ext} codec" for ext in missing)
     yield _row("Pillow", Status.OK, found=found, detail=" · ".join(notes))
+
+
+def check_jxl(_ctx: DoctorContext) -> Iterator[CheckResult]:
+    """Check the optional JPEG XL extra: absent is fine, installed but broken is not."""
+    installed = dist_version(_JXL_DIST)
+    if not installed:
+        yield _row(
+            "JPEG XL",
+            Status.OFF,
+            detail=f"{_JXL_DIST} not installed",
+            fix=JXL_EXTRA_FIX,
+        )
+        return
+    found = f"{_JXL_DIST} {installed}"
+    from packaging.requirements import Requirement
+
+    req = Requirement(pinned(_JXL_DIST))
+    if req.specifier and not req.specifier.contains(installed, prereleases=True):
+        yield _row(
+            "JPEG XL",
+            Status.WRONG_VERSION,
+            found=found,
+            detail=f"comicbox requires {req}",
+            fix=f"pip install '{req}'",
+        )
+        return
+    if error := register_codecs():
+        yield _row(
+            "JPEG XL",
+            Status.MISSING
+            if isinstance(error, ModuleNotFoundError)
+            else Status.MISCONFIGURED,
+            found=found,
+            detail=f"can't import {error.name}: {error}",
+            fix=reinstall_hint(_JXL_DIST),
+        )
+        return
+    yield _row("JPEG XL", Status.OK, found=found, detail="codec registered")
 
 
 # A test card and its pHash as imagehash 4.3.2 computes it, the library
@@ -133,5 +171,6 @@ def check_cover_hash(_ctx: DoctorContext) -> Iterator[CheckResult]:
 
 CHECKS: tuple[Check, ...] = (
     (SECTION, "Pillow", check_pillow),
+    (SECTION, "JPEG XL", check_jxl),
     (SECTION, "cover hash", check_cover_hash),
 )
