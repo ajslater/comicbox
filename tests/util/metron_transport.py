@@ -219,7 +219,7 @@ def reading_list_detail(list_id: int = 1, **fields: Any) -> dict[str, Any]:
         "desc": "<p>The <b>Superhuman Registration Act</b> divides them.</p>",
         "list_type": "Event",
         "is_private": False,
-        "attribution_source": "CBRO",
+        "attribution_source": "Comic Book Reading Orders",
         "attribution_url": "https://www.comicbookreadingorders.com/marvel/events/crimson-tide/",
         "previous": None,
         "next": None,
@@ -233,9 +233,14 @@ def reading_list_detail(list_id: int = 1, **fields: Any) -> dict[str, Any]:
 
 
 def reading_list_item(
-    issue_id: int, order: int | None = None, issue_type: str = "Core"
+    issue_id: int, order: int | None = None, issue_type: str = "Core Issue"
 ) -> dict[str, Any]:
-    """Build one `reading_list_items` row, its item id the issue's."""
+    """
+    Build one `reading_list_items` row, its item id the issue's.
+
+    ``issue_type`` is the label Metron sends, not its code: "Core Issue",
+    "Tie-In", "Prologue" or "Epilogue".
+    """
     return {
         "id": issue_id,
         "issue": {
