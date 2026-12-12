@@ -8,6 +8,7 @@ network library. Metron is a source, not a format: nothing is written back.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from comicbox.empty import is_empty
@@ -20,6 +21,7 @@ from comicbox.formats.comicbox.schema import (
     STORE_DATE_KEY,
 )
 from comicbox.readinglists.arcs import STORY_LIST_TYPE
+from comicbox.readinglists.formats.json_cbl.transform import curator_code
 from comicbox.readinglists.schema import (
     DATE_KEY,
     DESCRIPTION_KEY,
@@ -64,6 +66,9 @@ if TYPE_CHECKING:
 _METRON = IdSources.METRON.value
 _COMICVINE = IdSources.COMICVINE.value
 _GCD = IdSources.GCD.value
+# Metron sends a choice's label, not its code. Only this entry type's label
+# says more than the model's word for it.
+_ENTRY_TYPES = MappingProxyType({"Core Issue": "core"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,7 +145,7 @@ def _item_entry(item: ReadingListItem) -> dict[str, Any]:
     }
     entry = _entry(issue, identifiers)
     if item.issue_type:
-        entry[ENTRY_TYPE_KEY] = item.issue_type
+        entry[ENTRY_TYPE_KEY] = _ENTRY_TYPES.get(item.issue_type, item.issue_type)
     return entry
 
 
@@ -173,7 +178,8 @@ def reading_list_from_metron(
         SOURCE_KEY_KEY: str(header.id),
         SOURCE_URL_KEY: header.resource_url,
         SOURCE_REVISION_KEY: header.modified.isoformat(),
-        SOURCE_CURATOR_KEY: header.attribution_source.lower(),
+        # The detail names the curator in full; a list row gives its code.
+        SOURCE_CURATOR_KEY: curator_code(header.attribution_source),
         SOURCE_CURATOR_URL_KEY: header.attribution_url and str(header.attribution_url),
     }
     ranked = sorted(

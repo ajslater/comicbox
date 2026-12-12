@@ -115,6 +115,7 @@ def test_false_flags_survive(fmt: ReadingListFormats) -> None:
         ("entry_type", "Tie In", "tie-in"),
         ("entry_type", "TIE_IN", "tie-in"),
         ("entry_type", "Core", "core"),
+        ("entry_type", "Core Issue", "core"),
         ("entry_type", "Something New", "something-new"),
     ],
 )

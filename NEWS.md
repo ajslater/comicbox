@@ -1,5 +1,16 @@
 # 📰 News
 
+## v5.9.2
+
+### 🐛 Fixed
+
+- A fetched Metron reading list types its core entries `core`, not `core-issue`,
+  and names its curator by code, such as `cbro`.
+
+### 🧑‍💻 Developer
+
+- Requires comicfn2dict 1.1.5 and mokkari 5.3.
+
 ## v5.9.1
 
 ### ✨ Added

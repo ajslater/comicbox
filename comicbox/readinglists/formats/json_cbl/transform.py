@@ -154,7 +154,7 @@ def _read_list_type(value: Any) -> Any:
     return _LIST_TYPES_READ.get(value, value) if isinstance(value, str) else value
 
 
-def _curator_code(name: str) -> str:
+def curator_code(name: str) -> str:
     """Store a known curator as its code; keep any other name as given."""
     return _CURATOR_CODES.get(_fold(name), name)
 
@@ -266,7 +266,7 @@ class _Reader:
                 }
                 sources.append(pointer)
             elif SOURCE_CURATOR_KEY not in source and name:
-                source[SOURCE_CURATOR_KEY] = _curator_code(name)
+                source[SOURCE_CURATOR_KEY] = curator_code(name)
                 source[SOURCE_CURATOR_URL_KEY] = item.get(URL_KEY)
             else:
                 self._warnings.append(f"Source {quote_value(name)} dropped.")
