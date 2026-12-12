@@ -287,6 +287,26 @@ def test_a_list_without_attribution_has_no_curator(
     assert "curator_url" not in source
 
 
+def test_metron_labels_map_to_the_model(session: ReadingListSession) -> None:
+    """Metron sends each choice's label, which is not always the model's word."""
+    labels = ("Prologue", "Core Issue", "Tie-In", "Epilogue")
+    rows = [reading_list_item(n, n, label) for n, label in enumerate(labels, 1)]
+    routes = {
+        "/reading_list/1/": Reply(reading_list_detail(attribution_source="Other")),
+        "/reading_list/1/items/": Reply(issue_page(rows, None, len(rows))),
+    }
+    _serve(session, routes)
+
+    result = session.fetch_metron_list(1)
+
+    assert result is not None
+    assert result.warnings == ()
+    entry_types = [entry["entry_type"] for entry in result.reading_list["entries"]]
+    assert entry_types == ["prologue", "core", "tie-in", "epilogue"]
+    (source,) = result.reading_list["sources"]
+    assert source["curator"] == "other"
+
+
 def test_an_unchanged_list_fetches_no_items(
     session: ReadingListSession, events: list[Event]
 ) -> None:

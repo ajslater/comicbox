@@ -139,7 +139,11 @@ class ListTypeField(VocabularyField):
 class EntryTypeField(VocabularyField):
     """An entry's role in the list: prologue, core, tie-in, epilogue..."""
 
-    SYNONYMS = MappingProxyType({"tiein": "tie-in", "oneshot": "one-shot"})
+    # core-issue is Metron's "Core Issue" label, as comicbox before 5.9.2
+    # saved it.
+    SYNONYMS = MappingProxyType(
+        {"tiein": "tie-in", "oneshot": "one-shot", "core-issue": "core"}
+    )
 
 
 class FullDateField(DateField):
