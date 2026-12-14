@@ -54,7 +54,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
     from comicbox.config.online.settings import OnlineSettings
+    from comicbox.formats.base.online.cover_hash import AlternateHash
     from comicbox.formats.base.online.matcher import (
+        AlternateHashProvider,
         CandidateHashBatchFetcher,
         LocalHashProvider,
     )
@@ -109,6 +111,9 @@ class _CandidateSummary:
     # candidates with the same series name from same-volume variant
     # records vs different-volume name collisions.
     volume_id: int | None = None
+    # Which alternate image the matcher's second look matched ("page 2",
+    # "variant cover"); None when the cover score is page 0's, or absent.
+    cover_alternate: str | None = None
 
 
 # How many top candidates to retain on each outcome for MISS diagnostics.
@@ -135,6 +140,7 @@ class _Outcome:
     # signal.
     top_metadata_score: float | None = None
     top_cover_score: float | None = None  # None when hashing didn't fire or failed
+    top_cover_alternate: str | None = None  # set when the second look lifted it
     runner_up_score: float | None = None  # None when there's only one candidate
     hash_providers_supplied: bool = False  # False when cover_quality != "full"
     # Top-K candidate breakdowns retained for MISS-case investigation.
@@ -193,6 +199,7 @@ def _outcome_to_dict(o: _Outcome) -> dict:
         # present even when None so consumers see consistent shape.
         "top_metadata_score": o.top_metadata_score,
         "top_cover_score": o.top_cover_score,
+        "top_cover_alternate": o.top_cover_alternate,
         "runner_up_score": o.runner_up_score,
         "hash_providers_supplied": o.hash_providers_supplied,
         # Top-K candidate breakdowns. Empty list for no-candidate /
@@ -207,6 +214,7 @@ def _outcome_to_dict(o: _Outcome) -> dict:
                 "series": c.series,
                 "summary_year": c.summary_year,
                 "volume_id": c.volume_id,
+                "cover_alternate": c.cover_alternate,
             }
             for c in o.top_candidates
         ],
@@ -406,6 +414,8 @@ class _HashProviderBox(Protocol):
 
     def _local_cover_phash(self) -> str | None: ...
 
+    def _local_alternate_cover_hashes(self) -> Sequence[AlternateHash]: ...
+
     def _candidate_cover_hash_batch_fetcher(
         self, urls: Sequence[str]
     ) -> dict[str, str]: ...
@@ -413,7 +423,11 @@ class _HashProviderBox(Protocol):
 
 def _hash_providers(
     cb: _HashProviderBox, fixture: _Fixture
-) -> tuple[LocalHashProvider | None, CandidateHashBatchFetcher | None]:
+) -> tuple[
+    LocalHashProvider | None,
+    AlternateHashProvider | None,
+    CandidateHashBatchFetcher | None,
+]:
     """
     Return the cover-hash providers the matcher should use for this fixture.
 
@@ -423,24 +437,30 @@ def _hash_providers(
 
     We gate on `cover_quality`:
 
-    - **full** — pass both providers. `_local_cover_phash` reads the
-      first archive page and hashes it;
+    - **full** — pass all three providers. `_local_cover_phash` reads the
+      first archive page and hashes it; `_local_alternate_cover_hashes`
+      hashes the halves of a spread and pages 2 and 3, only when the
+      matcher's second look asks;
       `_candidate_cover_hash_batch_fetcher` resolves the whole top-K's
       ComicVine cover URLs at once (Metron candidates ship a precomputed
       hash) against the shared SQLite cache, downloading the misses
       concurrently. This is the production hashing path, just driven
       from the harness — it tracks whichever fetcher production uses, so
       the timings the harness reports stay comparable to a real run.
-    - **thumbnail** / **missing** — return (None, None). Slimlib's
+    - **thumbnail** / **missing** — return (None, None, None). Slimlib's
       shrunk covers and missing-cover fixtures produce noise at best
       and degrade the metadata-only signal at worst. We'd rather see
       the metadata-only number for these so we know what the matcher's
       doing without the hash boost.
     """
     if fixture.cover_quality != "full":
-        return None, None
+        return None, None, None
     # Bind to the instance methods (mixin-provided on Comicbox).
-    return cb._local_cover_phash, cb._candidate_cover_hash_batch_fetcher
+    return (
+        cb._local_cover_phash,
+        cb._local_alternate_cover_hashes,
+        cb._candidate_cover_hash_batch_fetcher,
+    )
 
 
 def _format_duration(seconds: float) -> str:
@@ -600,12 +620,13 @@ def _score_one(
             cb.get_merged_metadata()
             profile = cb._build_profile()
             candidates: list[Candidate] = source.search(profile)
-            local_provider, candidate_fetcher = _hash_providers(cb, fixture)
+            local_provider, alternates, candidate_fetcher = _hash_providers(cb, fixture)
             hash_providers_supplied = local_provider is not None
             ranked = OnlineMatcher().rank(
                 profile,
                 candidates,
                 local_hash_provider=local_provider,
+                alternate_hash_provider=alternates,
                 candidate_hash_batch_fetcher=candidate_fetcher,
             )
     except Exception as exc:
@@ -644,6 +665,7 @@ def _score_one(
             series=c.summary.series,
             summary_year=c.summary.year,
             volume_id=c.volume_id,
+            cover_alternate=c.cover_alternate,
         )
         for c in ranked[:_TOP_K_FOR_DIAGNOSTIC]
     ]
@@ -656,6 +678,7 @@ def _score_one(
         n_candidates=len(ranked),
         top_metadata_score=top.metadata_score,
         top_cover_score=top.cover_score,
+        top_cover_alternate=top.cover_alternate,
         runner_up_score=runner_up.score if runner_up else None,
         hash_providers_supplied=hash_providers_supplied,
         top_candidates=top_candidates,

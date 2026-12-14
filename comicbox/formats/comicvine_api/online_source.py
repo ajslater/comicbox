@@ -23,7 +23,8 @@ what the class cannot say.
 
 ComicVine candidates do *not* arrive with a precomputed cover hash, so
 the matcher's hashing path downloads the candidate's `image.thumbnail`
-when needed. Downloaded hashes are cached in
+when needed, and its variant covers (`associated_images`) only for a
+second look when no main cover was close. Downloaded hashes are cached in
 `${cache_dir}/cover_hashes.sqlite` keyed by URL.
 """
 
@@ -37,6 +38,7 @@ import time
 from contextlib import closing, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from itertools import islice
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
@@ -824,6 +826,32 @@ class ComicVineOnlineSource(OnlineSource):
         "medium_url",
     )
 
+    # Variant covers ride in every issue-list row (`associated_images`: no
+    # `field_list` is sent) as `original` urls. The matcher's second look
+    # hashes them at `scale_large`, which resolved for all 30 variants
+    # checked on 2026-12-13 (median 264 KB, against 594 KB for `original`)
+    # and hashes within a few bits of the thumbnail the main cover is
+    # hashed at.
+    _VARIANT_ORIGINAL_SEGMENT: ClassVar[str] = "/uploads/original/"
+    _VARIANT_SCALED_SEGMENT: ClassVar[str] = "/uploads/scale_large/"
+    # The most variant covers kept per issue.
+    _MAX_VARIANT_COVER_URLS: ClassVar[int] = 8
+
+    @classmethod
+    def _variant_cover_urls(cls, basic_issue: Any) -> tuple[str, ...]:
+        """
+        Return an issue row's variant cover urls, at the size the matcher hashes.
+
+        A url without the `original` segment to rewrite is skipped rather
+        than downloaded at full size.
+        """
+        urls = (
+            url.replace(cls._VARIANT_ORIGINAL_SEGMENT, cls._VARIANT_SCALED_SEGMENT, 1)
+            for image in basic_issue.associated_images
+            if cls._VARIANT_ORIGINAL_SEGMENT in (url := str(image.url))
+        )
+        return tuple(islice(urls, cls._MAX_VARIANT_COVER_URLS))
+
     @staticmethod
     def _pick_cover_url(image: Any, preference: tuple[str, ...]) -> str | None:
         """Return the first url present on ``image``, in ``preference`` order."""
@@ -886,6 +914,7 @@ class ComicVineOnlineSource(OnlineSource):
             # ComicVine doesn't expose a precomputed pHash; matcher will
             # download and hash on demand if needed.
             precomputed_cover_hash=None,
+            alternate_cover_urls=self._variant_cover_urls(basic_issue),
             # CV's volume.id — propagated for calibration diagnostics
             # (lets us tell "variant cover of same volume" apart from
             # "wrong volume with the same name" when two candidates tie).
