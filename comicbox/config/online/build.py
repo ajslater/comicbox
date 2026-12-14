@@ -162,6 +162,13 @@ _parse_explicit_id = partial(
     cv_resource_type=_CV_ISSUE_RESOURCE_TYPE,
     cv_resource_name="issue",
 )
+#: An issue id typed at the prompt's "Enter ID manually"; same forms as `--id`.
+parse_manual_issue_id = partial(
+    _parse_explicit_db_id,
+    flag="manual id",
+    cv_resource_type=_CV_ISSUE_RESOURCE_TYPE,
+    cv_resource_name="issue",
+)
 _parse_explicit_series_id = partial(
     _parse_explicit_db_id,
     flag="--series-id",

@@ -7,6 +7,16 @@
 - When the first page matches no candidate's cover, online tagging also tries
   each half of a wraparound cover, ComicVine variant covers, and pages 2 and 3.
 
+### ♻️ Changed
+
+- The online match prompt opens with a header naming the database it searched,
+  and "Enter ID manually" asks for that database's id by name.
+
+### 🐛 Fixed
+
+- A Comic Vine id typed at the prompt may carry its `4000-` prefix, as `--id`
+  already allowed; it no longer warns and skips the file.
+
 ## v5.9.2
 
 ### 🐛 Fixed

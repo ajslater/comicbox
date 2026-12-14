@@ -10,6 +10,10 @@ source name that `OnlinePrompt.source` and `Candidate.source` already carry.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from comicbox.formats._base import OnlineSourceCliInfo
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,12 +24,20 @@ class SourceAttribution:
     url: str
 
 
-def source_attribution(name: str) -> SourceAttribution | None:
-    """Return the credit ``name``'s terms require, or None when they ask for none."""
+def source_cli_info(name: str) -> OnlineSourceCliInfo | None:
+    """Return the registered CLI description of source ``name``, if any."""
     from comicbox.formats import FORMAT_REGISTRATIONS
 
     for registration in FORMAT_REGISTRATIONS.values():
         info = registration.cli_info
-        if info is not None and info.short_name == name and info.attribution:
-            return SourceAttribution(text=info.attribution, url=info.website)
+        if info is not None and info.short_name == name:
+            return info
     return None
+
+
+def source_attribution(name: str) -> SourceAttribution | None:
+    """Return the credit ``name``'s terms require, or None when they ask for none."""
+    info = source_cli_info(name)
+    if info is None or not info.attribution:
+        return None
+    return SourceAttribution(text=info.attribution, url=info.website)

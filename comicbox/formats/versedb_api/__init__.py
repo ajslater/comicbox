@@ -35,6 +35,7 @@ REGISTRATION = FormatRegistration(
     is_online=True,
     cli_info=OnlineSourceCliInfo(
         short_name="versedb",
+        display_name="VerseDB",
         credentials="API token",
         id_form="versedb:NNN",
         website=WEBSITE,

@@ -150,6 +150,35 @@ def test_build_lines_header_without_a_path() -> None:
     assert lines[1] == "Ambiguous match"
 
 
+def test_build_lines_names_the_database_in_a_header() -> None:
+    """The database being searched heads the prompt, above the file line."""
+    lines = prompt._build_lines(
+        ComicProfile(),
+        [make_candidate()],
+        "/c/foo.cbz",
+        terse=True,
+        display_name="Comic Vine",
+    )
+    assert lines[1].startswith(
+        "\N{BOX DRAWINGS DOUBLE HORIZONTAL}" * 3 + " Comic Vine "
+    )
+    assert len(lines[1]) == prompt._HEADER_WIDTH
+    assert lines[2] == "Ambiguous match for /c/foo.cbz"
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        ("comicvine", "Comic Vine"),
+        ("metron", "Metron"),
+        ("versedb", "VerseDB"),
+        ("nonesuch", "nonesuch"),
+    ],
+)
+def test_display_name(source: str, name: str) -> None:
+    assert prompt._display_name(source) == name
+
+
 def test_build_lines_existing_row_summarizes_the_profile() -> None:
     profile = ComicProfile(series="Foo", issue="5", year=2020, publisher="Quality")
     lines = prompt._build_lines(profile, [make_candidate()], None, terse=False)
@@ -297,6 +326,30 @@ def test_ask_manual_id_keeps_an_explicit_source(
 ) -> None:
     monkeypatch.setattr(prompt, "_read_input", lambda _message: "comicvine:9")
     assert prompt._ask_manual_id("metron") == "comicvine:9"
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("comicvine", "Enter Comic Vine issue id (NNN or 4000-NNN): "),
+        ("metron", "Enter Metron issue id (NNN): "),
+        ("nonesuch", "Enter nonesuch issue id: "),
+    ],
+)
+def test_ask_manual_id_names_the_database(
+    monkeypatch: pytest.MonkeyPatch, source: str, message: str
+) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(prompt, "_read_input", lambda m: asked.append(m) or "")
+    prompt._ask_manual_id(source)
+    assert asked == [message]
+
+
+def test_ask_manual_id_qualifies_a_full_comicvine_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(prompt, "_read_input", lambda _message: "4000-123")
+    assert prompt._ask_manual_id("comicvine") == "comicvine:4000-123"
 
 
 def test_ask_manual_id_empty_backs_out(monkeypatch: pytest.MonkeyPatch) -> None:
