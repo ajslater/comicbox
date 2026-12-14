@@ -212,10 +212,11 @@ def search_hashes(image_bytes: bytes) -> tuple[SearchHash, ...]:
 # --------------------------------------------------------- alternate covers
 # The matcher's second look (`matcher._second_look`): when the comic's
 # first page is far from every candidate's main cover, compare more images,
-# first more of the comic, then a few candidates' variant covers. On 600
-# files with a known Comic Vine id, the 10 a variant cover rescued were all
-# within 4 bits of it, and no unrelated issue's cover or variant came within
-# 12 bits of a first page in 11,980 pairs.
+# first the first page's halves and a few candidates' variant covers, then
+# the next archive pages. On 600 files with a known Comic Vine id, the 10 a
+# variant cover rescued were all within 4 bits of it, and no unrelated
+# issue's cover or variant came within 12 bits of a first page in 11,980
+# pairs.
 
 # The second look runs when no hashed candidate's main cover is this near
 # the comic's first page, including when none could be measured.
@@ -238,6 +239,9 @@ class AlternateHash:
     phash: str
     # For people: "right half", "page 2".
     label: str
+    # True for a half of the first page, False for a later page. The matcher
+    # tries the first page's evidence before a later page's.
+    from_first_page: bool
 
 
 def alternate_hashes(
@@ -253,7 +257,7 @@ def alternate_hashes(
     is skipped.
     """
     halves = tuple(
-        AlternateHash(h.phash, str(h.part))
+        AlternateHash(h.phash, str(h.part), from_first_page=True)
         for h in cover_hashes
         if h.part is not CoverPart.FULL
     )
@@ -268,7 +272,7 @@ def _page_hashes(pages: Iterable[tuple[int, bytes]]) -> Iterator[AlternateHash]:
         except Exception as exc:
             logger.debug(f"local page {index}: pHash failed: {exc}")
             continue
-        yield AlternateHash(phash, f"page {index + 1}")
+        yield AlternateHash(phash, f"page {index + 1}", from_first_page=False)
 
 
 def parse_hash(hex_str: str) -> int:

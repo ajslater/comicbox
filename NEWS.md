@@ -5,7 +5,7 @@
 ### ✨ Added
 
 - When the first page matches no candidate's cover, online tagging also tries
-  pages 2 and 3, each half of a wraparound cover, and ComicVine variant covers.
+  each half of a wraparound cover, ComicVine variant covers, and pages 2 and 3.
 
 ## v5.9.2
 

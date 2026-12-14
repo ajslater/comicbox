@@ -3,8 +3,9 @@ The matcher's second look at covers, when the first pass came back weak.
 
 A comic whose first page is within `ALTERNATE_TRIGGER_BITS` of some hashed
 main cover ranks exactly as it did before the second look existed. Past
-that, the comic's other images, then a few contenders' variant covers, may
-lift a candidate's cover score, never lowering anyone's.
+that, the first page's halves, then a few contenders' variant covers, then
+pages 2 and 3, may lift a candidate's cover score, never lowering anyone's.
+The look stops at the first step that lifts anyone.
 
 Hashes here are built bit by bit (`_bits`) so every distance is exact.
 """
@@ -50,6 +51,14 @@ def _far(count: int) -> str:
 
 def _score_at(bits: int) -> float:
     return 1.0 - bits / HASH_BITS
+
+
+def _half(phash: str, label: str = "right half") -> AlternateHash:
+    return AlternateHash(phash, label, from_first_page=True)
+
+
+def _page(phash: str, label: str = "page 2") -> AlternateHash:
+    return AlternateHash(phash, label, from_first_page=False)
 
 
 class _Covers:
@@ -164,23 +173,28 @@ def test_strong_first_pass_costs_nothing(
         assert ranked == _hash(candidates, _Covers(hashes), None)
 
 
-# ------------------------------------------------------- stage 1: the comic
+# ------------------------------------- step 1: the first page's halves
 
 
-def test_page_two_match_lifts_without_downloading_variants() -> None:
-    """Page 2 near a main cover lifts that candidate; no variant is fetched."""
+def test_half_match_lifts_without_downloading_variants() -> None:
+    """
+    A half of the first page near a main cover lifts; no variant is fetched.
+
+    Candidate 2's variant would match the whole first page exactly, but the
+    free step found a match first.
+    """
     candidates = [
         _candidate(1, 0.9),
         _candidate(2, 0.9, variants=("variant-2",)),
     ]
     covers = _Covers({"main-1": _far(25), "main-2": _bits(30), "variant-2": _PAGE_0})
-    alternates = _Alternates(AlternateHash(_bits(28), "page 2"))
+    alternates = _Alternates(_half(_bits(28)))
 
     ranked = _hash(candidates, covers, alternates)
 
     lifted = ranked[0]
     assert lifted.issue_id == 2
-    assert lifted.cover_alternate == "page 2"
+    assert lifted.cover_alternate == "right half"
     assert lifted.cover_score == pytest.approx(_score_at(2))
     assert lifted.score == pytest.approx(final_score(lifted, hash_used=True))
     assert ranked[1].cover_alternate is None
@@ -189,7 +203,32 @@ def test_page_two_match_lifts_without_downloading_variants() -> None:
     assert alternates.calls == 1
 
 
-# ----------------------------------------------------- stage 2: variants
+# ---------------------------- step 2: the first page against variants
+
+
+def test_first_page_variant_beats_a_later_page_main_cover() -> None:
+    """
+    A collected edition whose third page is a single issue's cover.
+
+    The single issue's main cover is page 3 exactly; the edition's own
+    variant cover is 6 bits from the first page. The first page is the
+    cover, so the edition is lifted and the single issue is left alone.
+    """
+    candidates = [
+        _candidate(1, 0.92),
+        _candidate(2, 0.90, variants=("variant-2",)),
+    ]
+    hashes = {"main-1": _far(25), "main-2": _far(30), "variant-2": _bits(6)}
+    alternates = _Alternates(_page(_far(25), "page 3"))
+
+    ranked = _hash(candidates, _Covers(hashes), alternates)
+    without = _by_id(_hash(candidates, _Covers(hashes), None))
+
+    edition, single = ranked
+    assert edition.issue_id == 2
+    assert edition.cover_alternate == "variant cover"
+    assert edition.cover_score == pytest.approx(_score_at(6))
+    assert single == without[1]
 
 
 def _four_contenders() -> tuple[list[Candidate], dict[str, str]]:
@@ -260,7 +299,7 @@ def test_another_image_can_match_a_variant() -> None:
     """The label names both images when neither is page 0 or a main cover."""
     candidates = [_candidate(1, 0.9, variants=("variant-1",))]
     covers = _Covers({"main-1": _far(25), "variant-1": _bits(30, 10)})
-    alternates = _Alternates(AlternateHash(_bits(28, 10), "right half"))
+    alternates = _Alternates(_half(_bits(28, 10)))
 
     (lifted,) = _hash(candidates, covers, alternates)
 
@@ -304,6 +343,51 @@ def test_failed_variant_download_is_no_signal() -> None:
     assert unlifted.cover_score == pytest.approx(_score_at(25))
 
 
+# --------------------------------------------- steps 3 and 4: later pages
+
+
+def test_page_two_lifts_when_variants_match_nothing() -> None:
+    """Page 2 near a main cover lifts, after the variants found nothing."""
+    candidates = [
+        _candidate(1, 0.9),
+        _candidate(2, 0.9, variants=("variant-2",)),
+    ]
+    hashes = {"main-1": _far(25), "main-2": _bits(30), "variant-2": _far(40)}
+    covers = _Covers(hashes)
+
+    ranked = _hash(candidates, covers, _Alternates(_page(_bits(28))))
+
+    lifted = ranked[0]
+    assert lifted.issue_id == 2
+    assert lifted.cover_alternate == "page 2"
+    assert lifted.cover_score == pytest.approx(_score_at(2))
+    assert covers.batches == [["main-1", "main-2"], ["variant-2"]]
+
+
+def test_page_two_lifts_with_no_download_when_nobody_has_variants() -> None:
+    """With no variants to fetch, page 2 is compared for free."""
+    candidates = [_candidate(1, 0.9), _candidate(2, 0.9)]
+    covers = _Covers({"main-1": _far(25), "main-2": _bits(30)})
+
+    ranked = _hash(candidates, covers, _Alternates(_page(_bits(28))))
+
+    assert ranked[0].issue_id == 2
+    assert ranked[0].cover_alternate == "page 2"
+    assert covers.batches == [["main-1", "main-2"]]
+
+
+def test_later_page_can_match_a_variant() -> None:
+    """Page 2 against the variants step 2 fetched: no second download."""
+    candidates = [_candidate(1, 0.9, variants=("variant-1",))]
+    covers = _Covers({"main-1": _far(25), "variant-1": _bits(30, 10)})
+
+    (lifted,) = _hash(candidates, covers, _Alternates(_page(_bits(28, 10))))
+
+    assert lifted.cover_alternate == "page 2 vs variant cover"
+    assert lifted.cover_score == pytest.approx(_score_at(2))
+    assert covers.batches == [["main-1"], ["variant-1"]]
+
+
 # ---------------------------------------------------------- the accept limit
 
 
@@ -318,9 +402,9 @@ def test_accept_limit(bits: int) -> None:
     """
     A pair counts at the accept limit and not one bit past it.
 
-    Past it, ranking and every score are what they are without the
-    second look, though it ran: the alternates were read and the
-    variants fetched.
+    At the limit, candidate 1's variant lifts it and the look stops before
+    the later pages. Past it, every step runs and finds nothing: ranking
+    and every score are what they are without the second look.
     """
     candidates = [
         _candidate(1, 0.9, variants=("variant-1",)),
@@ -330,7 +414,7 @@ def test_accept_limit(bits: int) -> None:
     hashes |= {"variant-1": _far(bits), "variant-2": _far(40)}
     covers = _Covers(hashes)
     # Page 2 is `bits` from candidate 2's main cover.
-    alternates = _Alternates(AlternateHash(_bits(30 + bits), "page 2"))
+    alternates = _Alternates(_page(_bits(30 + bits)))
 
     ranked = _hash(candidates, covers, alternates)
     without = _hash(candidates, _Covers(hashes), None)
@@ -340,7 +424,8 @@ def test_accept_limit(bits: int) -> None:
         assert alternates.calls == 1
         assert "variant-1" in covers.asked
     else:
-        assert _by_id(ranked)[2].cover_alternate == "page 2"
+        assert _by_id(ranked)[1].cover_alternate == "variant cover"
+        assert _by_id(ranked)[2].cover_alternate is None
 
 
 # --------------------------------------------------------- scores never fall
@@ -384,7 +469,7 @@ def test_no_score_is_lower_than_without_the_second_look() -> None:
         "variant-2": _bits(2),
         "variant-4": _PAGE_0,
     }
-    alternates = _Alternates(AlternateHash(_bits(5, 40), "page 2"))
+    alternates = _Alternates(_page(_bits(5, 40)))
 
     with_look = _by_id(_hash(candidates, _Covers(hashes), alternates))
     without = _by_id(_hash(candidates, _Covers(hashes), None))

@@ -229,7 +229,8 @@ class ComicboxOnlineCovers(ComicboxNormalize):
         The matcher asks for these only on its second look, when the first
         page is far from every candidate's main cover: the halves of a
         spread first page, then archive pages 1 and 2 (about 31 ms each to
-        read and hash). A one-page archive has no pages to add.
+        read and hash), all at once though it tries the halves first. A
+        one-page archive has no pages to add.
         """
         if self._local_alternate_cover_hashes_value is not None:
             return self._local_alternate_cover_hashes_value

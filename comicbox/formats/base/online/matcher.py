@@ -4,7 +4,8 @@ Confidence-score matcher and policy resolution.
 Candidates are scored on metadata signals, with cover hashes folded in
 when the hashing policy runs (see `cover_hash`). When no hashed main cover
 is near the comic's first page, a second look compares alternate images:
-more of the comic, then a few candidates' variant covers.
+the first page's halves and a few candidates' variant covers, then the
+next two pages.
 
 Public surface:
 
@@ -74,8 +75,9 @@ CandidateHashFetcher = Callable[[str], str | None]
 CandidateHashBatchFetcher = Callable[["Sequence[str]"], "dict[str, str]"]
 
 # Callable that returns the comic's other images to compare covers with
-# (the halves of a spread first page, the next archive pages). Called at
-# most once per ranking, and only when the second look runs.
+# (the halves of a spread first page, the next archive pages, told apart by
+# `AlternateHash.from_first_page`). Called at most once per ranking, and
+# only when the second look runs.
 AlternateHashProvider = Callable[[], "Sequence[AlternateHash]"]
 
 
@@ -741,10 +743,15 @@ def _apply_cover_hashing(
 # -------------------------------------------------------------- second look
 # A first page far from every hashed main cover usually means the cover
 # signal is counting against the right candidate: the file opens on a
-# scanner's intro page, a wraparound spread, or a variant cover. So look
-# again, first with images already in hand, then with downloads only if
-# those find nothing. The limits, and the evidence for them, are with
-# `ALTERNATE_TRIGGER_BITS` in `cover_hash`.
+# wraparound spread, a variant cover, or a scanner's intro page. So look
+# again, trying the first page's own evidence before later pages': the
+# first page is the cover, and pages 2 and 3 are only a fallback for a file
+# that opens on an intro page. Trying the free later pages first let one
+# preempt stronger evidence: a collected edition whose third page was a
+# single issue's cover lifted that single issue, and the edition's own
+# variant cover, 6 bits from the first page, was never checked. The limits,
+# and the evidence for them, are with `ALTERNATE_TRIGGER_BITS` in
+# `cover_hash`.
 
 # The most candidates whose variant covers one second look downloads.
 _MAX_VARIANT_CONTENDERS: Final = 3
@@ -786,27 +793,46 @@ def _second_look(
 
     Runs only when no main cover in ``main_hashes`` is within
     `ALTERNATE_TRIGGER_BITS` of the first page, including when none could
-    be measured, so a strong first pass costs nothing.
+    be measured, so a strong first pass costs nothing. The first page's
+    evidence comes before later pages', and the look stops at the first
+    step that lifts anyone:
 
-    1. The comic's other images (``look.alternate_hash_provider``) against
-       the main covers in hand. No network.
-    2. Only if that lifted nobody: up to `_MAX_VARIANT_CONTENDERS`
-       candidates' variant covers, downloaded in one batch, against the
-       first page and the other images.
+    1. The halves of a spread first page against the main covers in hand.
+       No network.
+    2. The first page, whole and halved, against the variant covers of up
+       to `_MAX_VARIANT_CONTENDERS` contenders, downloaded in one batch.
+    3. Archive pages 2 and 3 against the main covers in hand.
+    4. Archive pages 2 and 3 against the variant covers step 2 fetched.
 
-    A pair counts at `ALTERNATE_ACCEPT_BITS` or under (`_closest_pair`),
-    and no candidate's score goes down (`_lifted`).
+    ``look.alternate_hash_provider`` is called once, for the halves and the
+    pages together. A pair counts at `ALTERNATE_ACCEPT_BITS` or under
+    (`_closest_pair`), and no candidate's score goes down (`_lifted`).
     """
     if not rescored or not _first_pass_is_weak(local_hash, main_hashes.values()):
         return
-    local_images = tuple(
-        (alternate.label, alternate.phash)
-        for alternate in look.alternate_hash_provider()
-    )
-    if _apply_lifts(rescored, _local_alternate_pairs(main_hashes, local_images)):
+    halves, pages = _split_alternates(look.alternate_hash_provider())
+    main_covers = {index: ((None, main),) for index, main in main_hashes.items()}
+    if _apply_lifts(rescored, _pairs(halves, main_covers)):
         return
-    with_first_page = ((None, local_hash), *local_images)
-    _apply_lifts(rescored, _variant_pairs(rescored, top_k, with_first_page, look))
+    variants = _contender_variants(rescored, top_k, look)
+    if _apply_lifts(rescored, _pairs(((None, local_hash), *halves), variants)):
+        return
+    if _apply_lifts(rescored, _pairs(pages, main_covers)):
+        return
+    _apply_lifts(rescored, _pairs(pages, variants))
+
+
+def _split_alternates(
+    alternates: Iterable[AlternateHash],
+) -> tuple[tuple[_LabelledHash, ...], tuple[_LabelledHash, ...]]:
+    """Split the comic's other images into the first page's halves and later pages."""
+    halves: list[_LabelledHash] = []
+    pages: list[_LabelledHash] = []
+    for alternate in alternates:
+        (halves if alternate.from_first_page else pages).append(
+            (alternate.label, alternate.phash)
+        )
+    return tuple(halves), tuple(pages)
 
 
 def _first_pass_is_weak(local_hash: str, main_hashes: Iterable[str]) -> bool:
@@ -845,14 +871,15 @@ def _closest_pair(
     return _AlternatePair(bits, _cover_score(local_hash, remote_hash), label)
 
 
-def _local_alternate_pairs(
-    main_hashes: Mapping[int, str], local_images: Sequence[_LabelledHash]
+def _pairs(
+    local_images: Sequence[_LabelledHash],
+    candidate_covers: Mapping[int, Sequence[_LabelledHash]],
 ) -> dict[int, _AlternatePair]:
-    """Pair each main cover in hand with its closest other image of the comic."""
+    """Pair each candidate's covers, by rank, with the closest comic image."""
     return {
         index: pair
-        for index, main_hash in main_hashes.items()
-        if (pair := _closest_pair(local_images, ((None, main_hash),)))
+        for index, covers in candidate_covers.items()
+        if (pair := _closest_pair(local_images, covers))
     }
 
 
@@ -876,26 +903,27 @@ def _variant_contenders(
     return list(islice(contenders, _MAX_VARIANT_CONTENDERS))
 
 
-def _variant_pairs(
-    rescored: Sequence[Candidate],
-    top_k: int,
-    local_images: Sequence[_LabelledHash],
-    look: _SecondLook,
-) -> dict[int, _AlternatePair]:
-    """Pair each contender's closest variant cover with the comic's images."""
+def _contender_variants(
+    rescored: Sequence[Candidate], top_k: int, look: _SecondLook
+) -> dict[int, tuple[_LabelledHash, ...]]:
+    """
+    Fetch the contenders' variant covers, by rank, in one batch.
+
+    A contender none of whose variants resolved is left out. Fetched once
+    per ranking: the later pages are compared with these same hashes.
+    """
     contenders = _variant_contenders(rescored, top_k, look.disambiguation_margin)
     urls = [url for index in contenders for url in rescored[index].alternate_cover_urls]
     hashes = _fetch_variant_hashes(urls, look)
-    pairs: dict[int, _AlternatePair] = {}
-    for index in contenders:
-        variants = tuple(
+    variants = {
+        index: tuple(
             (_VARIANT_COVER_LABEL, variant_hash)
             for url in rescored[index].alternate_cover_urls
             if (variant_hash := hashes.get(url))
         )
-        if pair := _closest_pair(local_images, variants):
-            pairs[index] = pair
-    return pairs
+        for index in contenders
+    }
+    return {index: covers for index, covers in variants.items() if covers}
 
 
 def _fetch_variant_hashes(urls: Sequence[str], look: _SecondLook) -> dict[str, str]:
@@ -1103,9 +1131,10 @@ class OnlineMatcher:
         ranking it produces is identical.
 
         ``alternate_hash_provider`` enables the second look: when no
-        hashed main cover is near the comic's first page, the comic's
-        other images, then a few contenders' variant covers, may lift a
-        candidate's cover score. Without it, ranking is the first pass's.
+        hashed main cover is near the comic's first page, the first page's
+        halves and a few contenders' variant covers, then the next two
+        pages, may lift a candidate's cover score. Without it, ranking is
+        the first pass's.
         """
         scored: list[Candidate] = []
         for c in candidates:
