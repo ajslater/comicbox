@@ -13,6 +13,8 @@ The matcher invocation policy decides *when* hashing runs:
   `confidence_threshold` AND well-separated from runner-up).
 - Hash top K candidates when uncertain or close-call.
 - Skip when nothing clears `min_confidence` (hashing won't save it).
+- When no hashed cover is near the comic's, take a second look with
+  alternate images (`ALTERNATE_TRIGGER_BITS`).
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ from loguru import logger
 from comicbox.images import register_codecs
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
 
     from PIL.Image import Image as PILImage
 
@@ -205,6 +207,72 @@ def search_hashes(image_bytes: bytes) -> tuple[SearchHash, ...]:
         ),
         full,
     )
+
+
+# --------------------------------------------------------- alternate covers
+# The matcher's second look (`matcher._second_look`): when the comic's
+# first page is far from every candidate's main cover, compare more images,
+# first the first page's halves and a few candidates' variant covers, then
+# the next archive pages. On 600 files with a known Comic Vine id, the 10 a
+# variant cover rescued were all within 4 bits of it, and no unrelated
+# issue's cover or variant came within 12 bits of a first page in 11,980
+# pairs.
+
+# The second look runs when no hashed candidate's main cover is this near
+# the comic's first page, including when none could be measured.
+ALTERNATE_TRIGGER_BITS: Final = FULL_COVER_ACCEPT_BITS
+# The furthest an alternate pair may be to count. The second look compares
+# many more pairs than the first, so it is held to the half-spread limit.
+# Same-series issues are the likeliest false match. In runs of 12
+# consecutive issues from 20 series, no first page came within 12 bits of
+# another issue's main or variant cover in 2,416 pairs; the closest was 14.
+ALTERNATE_ACCEPT_BITS: Final = HALF_COVER_ACCEPT_BITS
+# The archive pages after the first worth comparing: a scanner's intro page
+# or a credits page can push the cover back a place or two.
+ALTERNATE_PAGE_INDEXES: Final = (1, 2)
+
+
+@dataclass(frozen=True, slots=True)
+class AlternateHash:
+    """Another image of the comic to compare candidates' covers with."""
+
+    phash: str
+    # For people: "right half", "page 2".
+    label: str
+    # True for a half of the first page, False for a later page. The matcher
+    # tries the first page's evidence before a later page's.
+    from_first_page: bool
+
+
+def alternate_hashes(
+    cover_hashes: Iterable[SearchHash], pages: Iterable[tuple[int, bytes]]
+) -> tuple[AlternateHash, ...]:
+    """
+    Return the comic's other images to compare covers with, in order.
+
+    First the halves of a spread first page, right then left, taken from
+    its search hashes (`search_hashes`) without the whole image, which the
+    matcher already compares. Then each archive page in ``pages``, given
+    as ``(index, bytes)`` and hashed whole. A page that can't be decoded
+    is skipped.
+    """
+    halves = tuple(
+        AlternateHash(h.phash, str(h.part), from_first_page=True)
+        for h in cover_hashes
+        if h.part is not CoverPart.FULL
+    )
+    return (*halves, *_page_hashes(pages))
+
+
+def _page_hashes(pages: Iterable[tuple[int, bytes]]) -> Iterator[AlternateHash]:
+    """Hash each archive page whole, labelled by its page number."""
+    for index, data in pages:
+        try:
+            phash = compute_phash(data)
+        except Exception as exc:
+            logger.debug(f"local page {index}: pHash failed: {exc}")
+            continue
+        yield AlternateHash(phash, f"page {index + 1}", from_first_page=False)
 
 
 def parse_hash(hex_str: str) -> int:

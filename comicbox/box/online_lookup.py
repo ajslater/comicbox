@@ -36,6 +36,7 @@ from glom import glom
 from loguru import logger
 
 from comicbox.box.online_covers import ComicboxOnlineCovers
+from comicbox.config.online.build import parse_manual_issue_id
 from comicbox.config.online.settings import MatchMode, Prompts, resolve_match
 from comicbox.events import (
     SKIP_MATCHER_DECLINED,
@@ -51,7 +52,7 @@ from comicbox.events import (
     Skipped,
     SourceStarted,
 )
-from comicbox.exceptions import OnlineLookupAbortedError
+from comicbox.exceptions import ConfigurationError, OnlineLookupAbortedError
 from comicbox.formats import FORMAT_REGISTRATIONS
 from comicbox.formats.base.online import outcome_stats, retry
 from comicbox.formats.base.online.matcher import (
@@ -898,18 +899,19 @@ class ComicboxOnlineLookup(ComicboxOnlineCovers):
                 candidate=chosen,
             )
         if action == "manual" and isinstance(payload, str):
-            try:
-                src_name, _, raw_id = payload.partition(":")
-                issue_id = int(raw_id)
-            except ValueError:
-                logger.warning(f"online: manual id {payload!r} is not <source>:<int>")
-                outcome_stats.record_prompt_declined(source.name)
-                return False
+            src_name, _, raw_id = payload.partition(":")
             if src_name.strip().lower() != source.name:
                 logger.warning(
                     f"online {source.name}: manual id {payload!r} routes to "
                     f"a different source; skipping"
                 )
+                outcome_stats.record_prompt_declined(source.name)
+                return False
+            try:
+                # Same forms as --id, so Comic Vine's 4000-NNN is accepted.
+                issue_id = parse_manual_issue_id(source.name, raw_id)
+            except ConfigurationError as exc:
+                logger.warning(f"online {source.name}: {exc}; skipping")
                 outcome_stats.record_prompt_declined(source.name)
                 return False
             return self._accept(

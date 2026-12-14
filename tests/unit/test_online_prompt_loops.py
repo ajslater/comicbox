@@ -287,6 +287,17 @@ def test_cli_selector_choose(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result == ("choose", 1)
 
 
+def test_cli_selector_heads_the_prompt_with_the_database(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(prompt, "_prompt_line", ScriptedPrompt("s"))
+    ctx = make_context(source="comicvine")
+    prompt.cli_selector(ComicProfile(), [make_candidate()], ctx)
+    out = capsys.readouterr().out
+    assert " Comic Vine " in out
+    assert out.index(" Comic Vine ") < out.index("Ambiguous match")
+
+
 @pytest.mark.parametrize(("loglevel", "calls"), [("INFO", 1), ("SUCCESS", 0)])
 def test_cli_selector_enriches_only_what_it_will_show(
     monkeypatch: pytest.MonkeyPatch,

@@ -111,6 +111,10 @@ class Candidate:
     score: float = 0.0
     url: str = ""
     precomputed_cover_hash: str | None = None
+    # Variant cover images the source's search row carried for free
+    # (ComicVine's `associated_images`). The matcher downloads them only
+    # for its second look, when no main cover was close to the comic's.
+    alternate_cover_urls: tuple[str, ...] = ()
     # True once the matcher tried to hash this candidate's cover, whatever
     # came of it. With `cover_score` it forms a tri-state the tiebreak
     # needs: scored (attempted, comparable), attempted-but-unscored (the
@@ -118,6 +122,11 @@ class Candidate:
     # never-attempted (outside the hashing top-K, so its absence is our
     # cost cap talking, not the data).
     cover_hash_attempted: bool = False
+    # Which pair of images produced `cover_score` when the matcher's
+    # second look found it ("page 2", "right half", "variant cover"), for
+    # the log and the calibration report. None means the comic's first
+    # page against the candidate's main cover.
+    cover_alternate: str | None = None
     # The parent container's id — CV's `volume.id`, Metron's `series.id`.
     # Two issues sharing a volume_id are siblings in the same series run;
     # this is what calibration uses to distinguish "variant cover of the

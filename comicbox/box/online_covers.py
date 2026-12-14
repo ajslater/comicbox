@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
     from comicbox.config.online.settings import OnlineSettings
     from comicbox.formats.base.online.cover_hash import (
+        AlternateHash,
         CoverFetchPool,
         CoverHashUrlCache,
         SearchHash,
@@ -101,6 +102,8 @@ class ComicboxOnlineCovers(ComicboxNormalize):
     _local_cover_phash_value: str | None = None
     # None until computed; an empty tuple means there is no usable cover.
     _local_cover_search_hashes_value: tuple[SearchHash, ...] | None = None
+    # None until computed; an empty tuple means no other image to compare.
+    _local_alternate_cover_hashes_value: tuple[AlternateHash, ...] | None = None
 
     def _get_cover_hash_cache(self) -> CoverHashUrlCache | None:
         """
@@ -195,7 +198,8 @@ class ComicboxOnlineCovers(ComicboxNormalize):
         Separate from `_local_cover_phash`, which the matcher compares
         candidates against: these are uprighted and split for spreads
         (`search_hashes`), and are only worth reading the cover for when a
-        source can search by cover at all.
+        source can search by cover at all, or for the halves of a spread
+        in the matcher's second look (`_local_alternate_cover_hashes`).
         """
         if self._local_cover_search_hashes_value is not None:
             return self._local_cover_search_hashes_value
@@ -208,6 +212,40 @@ class ComicboxOnlineCovers(ComicboxNormalize):
             except Exception as exc:
                 logger.warning(f"local cover: search hashes failed: {exc}")
         self._local_cover_search_hashes_value = hashes
+        return hashes
+
+    def _read_local_page(self, index: int) -> bytes | None:
+        """Read one archive page's image, or None when there isn't one."""
+        try:
+            return self.get_page_by_index(index, pdf_format="pixmap") or None
+        except Exception as exc:
+            logger.debug(f"local page {index}: fetch failed: {exc}")
+            return None
+
+    def _local_alternate_cover_hashes(self) -> tuple[AlternateHash, ...]:
+        """
+        Compute the comic's other images to compare covers with, once per box.
+
+        The matcher asks for these only on its second look, when the first
+        page is far from every candidate's main cover: the halves of a
+        spread first page, then archive pages 1 and 2 (about 31 ms each to
+        read and hash), all at once though it tries the halves first. A
+        one-page archive has no pages to add.
+        """
+        if self._local_alternate_cover_hashes_value is not None:
+            return self._local_alternate_cover_hashes_value
+        from comicbox.formats.base.online.cover_hash import (
+            ALTERNATE_PAGE_INDEXES,
+            alternate_hashes,
+        )
+
+        pages = (
+            (index, data)
+            for index in ALTERNATE_PAGE_INDEXES
+            if (data := self._read_local_page(index))
+        )
+        hashes = alternate_hashes(self._local_cover_search_hashes(), pages)
+        self._local_alternate_cover_hashes_value = hashes
         return hashes
 
     def _cover_search(
@@ -305,6 +343,7 @@ class ComicboxOnlineCovers(ComicboxNormalize):
             profile,
             candidates,
             local_hash_provider=self._local_cover_phash,
+            alternate_hash_provider=self._local_alternate_cover_hashes,
             candidate_hash_batch_fetcher=self._candidate_cover_hash_batch_fetcher,
             threshold=resolve_auto_threshold(online, source_name),
             min_confidence=resolve_min_confidence(online, source_name),

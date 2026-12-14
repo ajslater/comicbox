@@ -44,6 +44,7 @@ class OnlineSourceCliInfo:
     """
 
     short_name: str  # As used in `--online <name>` and credentials config.
+    display_name: str  # The database's own name, as prompts show it.
     credentials: str  # What credentials are required (free-form text).
     id_form: str  # Accepted `--id` forms.
     website: str

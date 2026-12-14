@@ -32,6 +32,7 @@ REGISTRATION = FormatRegistration(
     is_online=True,
     cli_info=OnlineSourceCliInfo(
         short_name="comicvine",
+        display_name="Comic Vine",
         credentials="api_key",
         id_form="comicvine:NNN  or  comicvine:4000-NNN",
         website="https://comicvine.gamespot.com",

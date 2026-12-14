@@ -7,6 +7,7 @@ Falls back to a plain `input()` loop in non-TTY environments and when
 
 Layout matches the Phase 4 spec:
 
+  ═══ <database> ═══════════════════════════════════════
   Ambiguous match for <file>
     Existing: series=<...> issue=#<...> year=<...> publisher=<...>
 
@@ -43,7 +44,10 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from comicbox.config.online.settings import Prompts
-from comicbox.formats.base.online.attribution import source_attribution
+from comicbox.formats.base.online.attribution import (
+    source_attribution,
+    source_cli_info,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -59,6 +63,10 @@ if TYPE_CHECKING:
 
 
 _MAX_DISPLAYED = 9
+
+#: Width of the rule that names the database atop the prompt.
+_HEADER_WIDTH = 60
+_HEADER_RULE = "\N{BOX DRAWINGS DOUBLE HORIZONTAL}"
 
 #: Trim the per-candidate detail lines at this loglevel and above.
 #: `-Q` resolves to SUCCESS, so one Q is where trimming starts.
@@ -116,6 +124,18 @@ def _format_aux_lines(c: Candidate) -> list[str]:
     return aux
 
 
+def _display_name(source: str) -> str:
+    """Return the database's own name for ``source``; its short name if unknown."""
+    info = source_cli_info(source)
+    return info.display_name if info else source
+
+
+def _format_header(display_name: str) -> str:
+    """Return a rule naming the database, to stand out above the candidates."""
+    title = f"{_HEADER_RULE * 3} {display_name} "
+    return title + _HEADER_RULE * max(3, _HEADER_WIDTH - len(title))
+
+
 def _build_lines(
     profile: ComicProfile,
     candidates: Sequence[Candidate],
@@ -123,8 +143,12 @@ def _build_lines(
     *,
     terse: bool,
     attribution: SourceAttribution | None = None,
+    display_name: str | None = None,
 ) -> list[str]:
-    head = ["", f"Ambiguous match for {file_path}" if file_path else "Ambiguous match"]
+    head = [""]
+    if display_name:
+        head.append(_format_header(display_name))
+    head.append(f"Ambiguous match for {file_path}" if file_path else "Ambiguous match")
     if profile.series or profile.issue or profile.year or profile.publisher:
         head.append(
             f"  Existing: series={profile.series!r} issue=#{profile.issue} "
@@ -204,10 +228,17 @@ def _read_input(message: str) -> str:
     return "" if line is None else line
 
 
+def _manual_id_message(source: str) -> str:
+    """Name the database and the id forms it takes, e.g. ``NNN or 4000-NNN``."""
+    info = source_cli_info(source)
+    if info is None:
+        return f"Enter {source} issue id: "
+    forms = " ".join(info.id_form.replace(f"{source}:", "").split())
+    return f"Enter {info.display_name} issue id ({forms}): "
+
+
 def _ask_manual_id(default_source: str) -> str | None:
-    raw = _read_input(
-        f"Enter <source>:<id> (default source={default_source}): "
-    ).strip()
+    raw = _read_input(_manual_id_message(default_source)).strip()
     if not raw:
         return None
     return raw if ":" in raw else f"{default_source}:{raw}"
@@ -356,13 +387,19 @@ def cli_selector(
     """
     terse = _resolve_terse(ctx.settings)
     attribution = source_attribution(ctx.source)
+    display_name = _display_name(ctx.source)
     if not terse:
         # Only the aux lines show what enrichment adds; terse hides them.
         candidates = ctx.enrich_candidates(candidates)
 
     while True:
         for line in _build_lines(
-            profile, candidates, ctx.file_path, terse=terse, attribution=attribution
+            profile,
+            candidates,
+            ctx.file_path,
+            terse=terse,
+            attribution=attribution,
+            display_name=display_name,
         ):
             print(line)  # noqa: T201
         raw = _prompt_line("Choose:")

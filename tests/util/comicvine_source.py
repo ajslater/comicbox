@@ -77,6 +77,8 @@ class FakeBasicIssue:
         # The issue's own title, and simyan's `summary` (CV's `deck`).
         self.name = name
         self.summary = summary
+        # Variant covers; simyan's default for a row that lists none.
+        self.associated_images: list = []
 
 
 class FakeCV:
