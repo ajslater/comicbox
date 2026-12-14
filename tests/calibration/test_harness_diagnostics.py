@@ -256,3 +256,40 @@ def test_serialize_top_candidates_includes_volume_id(tmp_path: Path) -> None:
     _serialize_outcomes([outcome], out_path)
     [entry] = json.loads(out_path.read_text())
     assert entry["top_candidates"][0]["volume_id"] == 10455
+
+
+def test_serialize_records_the_alternate_cover(tmp_path: Path) -> None:
+    """Which alternate the second look matched round-trips, top and per row."""
+    from tests.calibration.run import _CandidateSummary, _serialize_outcomes
+
+    summaries = [
+        _CandidateSummary(
+            issue_id=476696,
+            score=0.94,
+            metadata_score=0.94,
+            cover_score=0.95,
+            cover_alternate="variant cover",
+        ),
+        _CandidateSummary(
+            issue_id=27650, score=0.80, metadata_score=0.91, cover_score=0.36
+        ),
+    ]
+    outcome = _Outcome(
+        fixture=_Fixture(Path("/x.cbz"), {"comicvine": 476696}, "full"),
+        source_name="comicvine",
+        top_score=0.94,
+        top_issue_id=476696,
+        top_correct=True,
+        n_candidates=2,
+        top_cover_score=0.95,
+        top_cover_alternate="variant cover",
+        top_candidates=summaries,
+    )
+    out_path = tmp_path / "outcomes.json"
+    _serialize_outcomes([outcome], out_path)
+    [entry] = json.loads(out_path.read_text())
+    assert entry["top_cover_alternate"] == "variant cover"
+    assert [c["cover_alternate"] for c in entry["top_candidates"]] == [
+        "variant cover",
+        None,
+    ]

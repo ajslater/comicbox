@@ -2,7 +2,9 @@
 Confidence-score matcher and policy resolution.
 
 Candidates are scored on metadata signals, with cover hashes folded in
-when the hashing policy runs (see `cover_hash`).
+when the hashing policy runs (see `cover_hash`). When no hashed main cover
+is near the comic's first page, a second look compares alternate images:
+more of the comic, then a few candidates' variant covers.
 
 Public surface:
 
@@ -18,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from itertools import islice
 from operator import itemgetter
 from typing import TYPE_CHECKING, Final
 
@@ -32,7 +35,11 @@ from comicbox.config.online.settings import (
     resolve_min_confidence,
     resolve_solo_threshold,
 )
-from comicbox.formats.base.online.cover_hash import cover_distance
+from comicbox.formats.base.online.cover_hash import (
+    ALTERNATE_ACCEPT_BITS,
+    ALTERNATE_TRIGGER_BITS,
+    cover_distance,
+)
 from comicbox.formats.base.online.cover_hash import cover_score as _cover_score
 from comicbox.formats.base.online.signals import (
     s_issue,
@@ -44,9 +51,10 @@ from comicbox.formats.base.online.signals import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from comicbox.config.online.settings import OnlineSettings
+    from comicbox.formats.base.online.cover_hash import AlternateHash
     from comicbox.formats.base.online.profile import Candidate, ComicProfile
 
 
@@ -64,6 +72,11 @@ CandidateHashFetcher = Callable[[str], str | None]
 # one blocking round-trip per candidate; see
 # `comicbox.formats.base.online.cover_hash.CoverFetchPool`.
 CandidateHashBatchFetcher = Callable[["Sequence[str]"], "dict[str, str]"]
+
+# Callable that returns the comic's other images to compare covers with
+# (the halves of a spread first page, the next archive pages). Called at
+# most once per ranking, and only when the second look runs.
+AlternateHashProvider = Callable[[], "Sequence[AlternateHash]"]
 
 
 # Metadata-signal weights. Sum to 0.80; the remaining 0.20 is reserved
@@ -635,6 +648,13 @@ def _prefetch_candidate_hashes(
         for c in ranked[:top_k]
         if not c.precomputed_cover_hash and (url := c.summary.cover_url)
     ]
+    return _batch_fetch_hashes(urls, candidate_hash_batch_fetcher)
+
+
+def _batch_fetch_hashes(
+    urls: Sequence[str], candidate_hash_batch_fetcher: CandidateHashBatchFetcher
+) -> dict[str, str]:
+    """Resolve cover URLs in one batch call; a failing batch resolves none."""
     if not urls:
         return {}
     try:
@@ -649,6 +669,9 @@ def _apply_cover_hashing(
     local_hash: str,
     candidate_hash_fetcher: CandidateHashFetcher | None,
     candidate_hash_batch_fetcher: CandidateHashBatchFetcher | None = None,
+    *,
+    alternate_hash_provider: AlternateHashProvider | None = None,
+    disambiguation_margin: float = 0.10,
 ) -> list[Candidate]:
     """
     Hash the top K candidates and re-rank by blended score.
@@ -664,6 +687,10 @@ def _apply_cover_hashing(
     issued up front and concurrently (`_prefetch_candidate_hashes`);
     the loop below then only scores. Ordering, scoring and the tiebreak
     are identical either way — only *when* the bytes arrive changes.
+
+    With ``alternate_hash_provider``, a weak first pass gets a second look
+    (`_second_look`) before the sort. It only ever raises scores, and
+    never runs when some main cover is near the comic's first page.
     """
     top_k = _top_k_for_hashing(len(ranked))
     prefetched = (
@@ -672,6 +699,9 @@ def _apply_cover_hashing(
         else None
     )
     rescored: list[Candidate] = []
+    # Each scored candidate's main cover hash, by rank, so the second look
+    # doesn't resolve it again.
+    main_hashes: dict[int, str] = {}
     for i, c in enumerate(ranked):
         if i >= top_k:
             rescored.append(c)
@@ -691,12 +721,239 @@ def _apply_cover_hashing(
             )
             rescored.append(attempted)
             continue
+        main_hashes[i] = cand_hash
         with_cover = replace(attempted, cover_score=cs)
         rescored.append(
             replace(with_cover, score=final_score(with_cover, hash_used=True))
         )
+    if alternate_hash_provider is not None:
+        look = _SecondLook(
+            alternate_hash_provider,
+            disambiguation_margin,
+            candidate_hash_fetcher,
+            candidate_hash_batch_fetcher,
+        )
+        _second_look(rescored, top_k, local_hash, main_hashes, look)
     rescored.sort(key=_candidate_sort_key)
     return _apply_tied_metadata_tiebreak(rescored)
+
+
+# -------------------------------------------------------------- second look
+# A first page far from every hashed main cover usually means the cover
+# signal is counting against the right candidate: the file opens on a
+# scanner's intro page, a wraparound spread, or a variant cover. So look
+# again, first with images already in hand, then with downloads only if
+# those find nothing. The limits, and the evidence for them, are with
+# `ALTERNATE_TRIGGER_BITS` in `cover_hash`.
+
+# The most candidates whose variant covers one second look downloads.
+_MAX_VARIANT_CONTENDERS: Final = 3
+_VARIANT_COVER_LABEL: Final = "variant cover"
+
+# A hash and its label for people. The label is None for the comic's first
+# page and for a candidate's main cover: the pair the first pass compares.
+_LabelledHash = tuple[str | None, str]
+
+
+@dataclass(frozen=True, slots=True)
+class _SecondLook:
+    """What the second look needs beyond the first pass's results."""
+
+    alternate_hash_provider: AlternateHashProvider
+    disambiguation_margin: float
+    candidate_hash_fetcher: CandidateHashFetcher | None
+    candidate_hash_batch_fetcher: CandidateHashBatchFetcher | None
+
+
+@dataclass(frozen=True, slots=True)
+class _AlternatePair:
+    """The closest pair of images the second look found for one candidate."""
+
+    bits: int
+    score: float
+    label: str
+
+
+def _second_look(
+    rescored: list[Candidate],
+    top_k: int,
+    local_hash: str,
+    main_hashes: Mapping[int, str],
+    look: _SecondLook,
+) -> None:
+    """
+    Lift top-K candidates whose cover matches another image, in place.
+
+    Runs only when no main cover in ``main_hashes`` is within
+    `ALTERNATE_TRIGGER_BITS` of the first page, including when none could
+    be measured, so a strong first pass costs nothing.
+
+    1. The comic's other images (``look.alternate_hash_provider``) against
+       the main covers in hand. No network.
+    2. Only if that lifted nobody: up to `_MAX_VARIANT_CONTENDERS`
+       candidates' variant covers, downloaded in one batch, against the
+       first page and the other images.
+
+    A pair counts at `ALTERNATE_ACCEPT_BITS` or under (`_closest_pair`),
+    and no candidate's score goes down (`_lifted`).
+    """
+    if not rescored or not _first_pass_is_weak(local_hash, main_hashes.values()):
+        return
+    local_images = tuple(
+        (alternate.label, alternate.phash)
+        for alternate in look.alternate_hash_provider()
+    )
+    if _apply_lifts(rescored, _local_alternate_pairs(main_hashes, local_images)):
+        return
+    with_first_page = ((None, local_hash), *local_images)
+    _apply_lifts(rescored, _variant_pairs(rescored, top_k, with_first_page, look))
+
+
+def _first_pass_is_weak(local_hash: str, main_hashes: Iterable[str]) -> bool:
+    """Whether no main cover is within `ALTERNATE_TRIGGER_BITS` of the comic's."""
+    return not any(
+        (bits := cover_distance(local_hash, main_hash)) is not None
+        and bits <= ALTERNATE_TRIGGER_BITS
+        for main_hash in main_hashes
+    )
+
+
+def _closest_pair(
+    local: Sequence[_LabelledHash], remote: Sequence[_LabelledHash]
+) -> _AlternatePair | None:
+    """
+    Return the closest local and remote pair, or None if none is near enough.
+
+    Near enough is `ALTERNATE_ACCEPT_BITS` or under. The pair's label
+    names whichever of its images isn't the first page or the main cover:
+    "page 2", "variant cover", or "right half vs variant cover".
+    """
+    pairs = [
+        (bits, local_image, remote_image)
+        for local_image in local
+        for remote_image in remote
+        if (bits := cover_distance(local_image[1], remote_image[1])) is not None
+    ]
+    if not pairs:
+        return None
+    bits, (local_label, local_hash), (remote_label, remote_hash) = min(
+        pairs, key=itemgetter(0)
+    )
+    if bits > ALTERNATE_ACCEPT_BITS:
+        return None
+    label = " vs ".join(part for part in (local_label, remote_label) if part)
+    return _AlternatePair(bits, _cover_score(local_hash, remote_hash), label)
+
+
+def _local_alternate_pairs(
+    main_hashes: Mapping[int, str], local_images: Sequence[_LabelledHash]
+) -> dict[int, _AlternatePair]:
+    """Pair each main cover in hand with its closest other image of the comic."""
+    return {
+        index: pair
+        for index, main_hash in main_hashes.items()
+        if (pair := _closest_pair(local_images, ((None, main_hash),)))
+    }
+
+
+def _variant_contenders(
+    rescored: Sequence[Candidate], top_k: int, disambiguation_margin: float
+) -> list[int]:
+    """
+    Return the ranks of the candidates whose variant covers are worth a download.
+
+    The first `_MAX_VARIANT_CONTENDERS` in the top-K that have variant
+    covers and a metadata score within ``disambiguation_margin`` of the
+    top one's.
+    """
+    top_metadata_score = rescored[0].metadata_score
+    contenders = (
+        index
+        for index, candidate in enumerate(rescored[:top_k])
+        if candidate.alternate_cover_urls
+        and top_metadata_score - candidate.metadata_score <= disambiguation_margin
+    )
+    return list(islice(contenders, _MAX_VARIANT_CONTENDERS))
+
+
+def _variant_pairs(
+    rescored: Sequence[Candidate],
+    top_k: int,
+    local_images: Sequence[_LabelledHash],
+    look: _SecondLook,
+) -> dict[int, _AlternatePair]:
+    """Pair each contender's closest variant cover with the comic's images."""
+    contenders = _variant_contenders(rescored, top_k, look.disambiguation_margin)
+    urls = [url for index in contenders for url in rescored[index].alternate_cover_urls]
+    hashes = _fetch_variant_hashes(urls, look)
+    pairs: dict[int, _AlternatePair] = {}
+    for index in contenders:
+        variants = tuple(
+            (_VARIANT_COVER_LABEL, variant_hash)
+            for url in rescored[index].alternate_cover_urls
+            if (variant_hash := hashes.get(url))
+        )
+        if pair := _closest_pair(local_images, variants):
+            pairs[index] = pair
+    return pairs
+
+
+def _fetch_variant_hashes(urls: Sequence[str], look: _SecondLook) -> dict[str, str]:
+    """
+    Resolve variant cover URLs to hashes, through the main covers' fetcher.
+
+    One batch call when a batch fetcher was supplied, as for the main
+    covers, so the URL cache and download pool are shared. Otherwise one
+    call per URL. A URL that doesn't resolve is absent.
+    """
+    if look.candidate_hash_batch_fetcher is not None:
+        return _batch_fetch_hashes(urls, look.candidate_hash_batch_fetcher)
+    if look.candidate_hash_fetcher is None:
+        return {}
+    hashes: dict[str, str] = {}
+    for url in dict.fromkeys(urls):
+        try:
+            variant_hash = look.candidate_hash_fetcher(url)
+        except Exception as exc:
+            logger.warning(f"online: variant cover-hash fetch failed ({url}): {exc}")
+            continue
+        if variant_hash:
+            hashes[url] = variant_hash
+    return hashes
+
+
+def _apply_lifts(
+    rescored: list[Candidate], pairs: Mapping[int, _AlternatePair]
+) -> bool:
+    """Lift each candidate its pair improves, in place; whether any was lifted."""
+    lifted_any = False
+    for index, pair in pairs.items():
+        candidate = rescored[index]
+        if (lifted := _lifted(candidate, pair)) is None:
+            continue
+        logger.info(
+            f"online {candidate.source}: alternate cover lifts id={candidate.issue_id}: "
+            f"{pair.label} at {pair.bits} bits"
+        )
+        rescored[index] = lifted
+        lifted_any = True
+    return lifted_any
+
+
+def _lifted(candidate: Candidate, pair: _AlternatePair) -> Candidate | None:
+    """
+    Return the candidate rescored with the pair's cover score, or None.
+
+    None when that wouldn't raise its cover score, or would lower its
+    score: a candidate with no main cover is scored on metadata alone,
+    and blending in a cover score below that would rank it lower for
+    having been looked at.
+    """
+    if candidate.cover_score is not None and candidate.cover_score >= pair.score:
+        return None
+    with_cover = replace(candidate, cover_score=pair.score, cover_alternate=pair.label)
+    lifted = replace(with_cover, score=final_score(with_cover, hash_used=True))
+    return lifted if lifted.score >= candidate.score else None
 
 
 # ------------------------------------------------------------ cover verdict
@@ -817,12 +1074,13 @@ def _better_named_rival(
 class OnlineMatcher:
     """Stateless ranker + policy resolver."""
 
-    def rank(
+    def rank(  # noqa: PLR0913
         self,
         profile: ComicProfile,
         candidates: list[Candidate],
         *,
         local_hash_provider: LocalHashProvider | None = None,
+        alternate_hash_provider: AlternateHashProvider | None = None,
         candidate_hash_fetcher: CandidateHashFetcher | None = None,
         candidate_hash_batch_fetcher: CandidateHashBatchFetcher | None = None,
         threshold: float = _DEFAULT_CONFIDENCE_THRESHOLD,
@@ -843,6 +1101,11 @@ class OnlineMatcher:
         for the download path: the whole top-K is resolved in one
         concurrent batch rather than one blocking GET at a time. The
         ranking it produces is identical.
+
+        ``alternate_hash_provider`` enables the second look: when no
+        hashed main cover is near the comic's first page, the comic's
+        other images, then a few contenders' variant covers, may lift a
+        candidate's cover score. Without it, ranking is the first pass's.
         """
         scored: list[Candidate] = []
         for c in candidates:
@@ -864,7 +1127,12 @@ class OnlineMatcher:
         if not local_hash:
             return scored
         return _apply_cover_hashing(
-            scored, local_hash, candidate_hash_fetcher, candidate_hash_batch_fetcher
+            scored,
+            local_hash,
+            candidate_hash_fetcher,
+            candidate_hash_batch_fetcher,
+            alternate_hash_provider=alternate_hash_provider,
+            disambiguation_margin=disambiguation_margin,
         )
 
     def resolve(

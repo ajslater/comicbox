@@ -634,7 +634,7 @@ wheels = [
 
 [[package]]
 name = "comicbox"
-version = "5.9.2"
+version = "5.10.0"
 source = { editable = "." }
 dependencies = [
     { name = "bidict" },

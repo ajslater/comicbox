@@ -20,6 +20,8 @@ from tests.calibration.run import _Fixture
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from comicbox.formats.base.online.cover_hash import AlternateHash
+
 _outcome = make_outcome
 _write_outcomes = write_outcomes
 
@@ -101,6 +103,9 @@ class _FakeBox:
     def _local_cover_phash(self) -> str | None:
         return "deadbeef"
 
+    def _local_alternate_cover_hashes(self) -> tuple[AlternateHash, ...]:
+        return ()
+
     def _candidate_cover_hash_batch_fetcher(
         self, urls: Sequence[str]
     ) -> dict[str, str]:
@@ -108,16 +113,18 @@ class _FakeBox:
 
 
 def test_hash_providers_full_returns_methods() -> None:
-    """cover_quality='full' wires both providers as callables bound to the box."""
+    """cover_quality='full' wires all three providers as callables bound to the box."""
     from tests.calibration.run import _hash_providers
 
     fixture = _Fixture(Path("/x.cbz"), {"metron": 1}, "full")
-    local, fetcher = _hash_providers(_FakeBox(), fixture)
+    local, alternates, fetcher = _hash_providers(_FakeBox(), fixture)
     # Python creates a fresh bound-method object per attribute access, so
     # `is` comparison won't work — verify behavior instead.
     assert local is not None
+    assert alternates is not None
     assert fetcher is not None
     assert callable(local)
+    assert callable(alternates)
     assert callable(fetcher)
 
 
@@ -126,7 +133,7 @@ def test_hash_providers_thumbnail_returns_none() -> None:
     from tests.calibration.run import _hash_providers
 
     fixture = _Fixture(Path("/x.cbz"), {"metron": 1}, "thumbnail")
-    assert _hash_providers(_FakeBox(), fixture) == (None, None)
+    assert _hash_providers(_FakeBox(), fixture) == (None, None, None)
 
 
 def test_hash_providers_missing_returns_none() -> None:
@@ -134,7 +141,7 @@ def test_hash_providers_missing_returns_none() -> None:
     from tests.calibration.run import _hash_providers
 
     fixture = _Fixture(Path("/x.cbz"), {"metron": 1}, "missing")
-    assert _hash_providers(_FakeBox(), fixture) == (None, None)
+    assert _hash_providers(_FakeBox(), fixture) == (None, None, None)
 
 
 def test_hash_providers_call_through_returns_box_results() -> None:
@@ -142,10 +149,12 @@ def test_hash_providers_call_through_returns_box_results() -> None:
     from tests.calibration.run import _hash_providers
 
     fixture = _Fixture(Path("/x.cbz"), {"metron": 1}, "full")
-    local, fetcher = _hash_providers(_FakeBox(), fixture)
+    local, alternates, fetcher = _hash_providers(_FakeBox(), fixture)
     assert local is not None
+    assert alternates is not None
     assert fetcher is not None
     assert local() == "deadbeef"
+    assert alternates() == ()
     # The batch fetcher resolves a whole top-K at once, which is what
     # production passes the matcher.
     assert fetcher(["https://example.test/a.jpg", "https://example.test/b.jpg"]) == {

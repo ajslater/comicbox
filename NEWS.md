@@ -1,5 +1,12 @@
 # 📰 News
 
+## v5.10.0
+
+### ✨ Added
+
+- When the first page matches no candidate's cover, online tagging also tries
+  pages 2 and 3, each half of a wraparound cover, and ComicVine variant covers.
+
 ## v5.9.2
 
 ### 🐛 Fixed

@@ -31,6 +31,7 @@ from comicbox.version import USER_AGENT, user_agent
 from tests.util.online_client import comicvine_client, spend
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 
@@ -504,6 +505,7 @@ def _basic_issue(image: SimpleNamespace | None) -> SimpleNamespace:
         volume=SimpleNamespace(id=9, name="Vol"),
         image=image,
         site_url=None,
+        associated_images=[],
     )
 
 
@@ -563,3 +565,71 @@ def test_no_image_leaves_both_urls_unset() -> None:
 
     assert summary.cover_url is None
     assert summary.cover_url_full is None
+
+
+# --- variant cover urls ------------------------------------------------------
+
+_CV_UPLOADS = "https://comicvine.gamespot.com/a/uploads"
+
+
+def _variant_cover_urls(paths: Sequence[str] | None) -> tuple[str, ...]:
+    """
+    Read a real simyan `BasicIssue` row's variant covers through the source.
+
+    ``paths`` are the `associated_images` entries' paths under uploads;
+    None leaves the key out of the row, as Comic Vine may.
+    """
+    from simyan.schemas.issue import BasicIssue
+
+    from tests.util.comicvine_fake import issue_row
+
+    row = issue_row(1)
+    if paths is not None:
+        row["associated_images"] = [
+            {
+                "original_url": f"{_CV_UPLOADS}/{path}",
+                "id": 100 + i,
+                "caption": None,
+                "image_tags": "All Images",
+            }
+            for i, path in enumerate(paths)
+        ]
+    issue = BasicIssue.model_validate(row)
+    source = ComicVineOnlineSource(
+        OnlineSourceCredentials(key="k"),
+        OnlineSettings(cache=OnlineCacheSettings(mode=CacheMode.OFF)),
+    )
+    return source._to_candidate(issue).alternate_cover_urls
+
+
+def test_variant_covers_are_hashed_at_scale_large() -> None:
+    """The `original` size is rewritten to the smaller tier the matcher hashes."""
+    urls = _variant_cover_urls(("original/6/67663/1-a.jpg", "original/6/67663/2-b.jpg"))
+
+    assert urls == (
+        f"{_CV_UPLOADS}/scale_large/6/67663/1-a.jpg",
+        f"{_CV_UPLOADS}/scale_large/6/67663/2-b.jpg",
+    )
+
+
+def test_variant_covers_are_capped_at_eight() -> None:
+    """Only the first eight variants are kept."""
+    urls = _variant_cover_urls([f"original/1/1/{i}.jpg" for i in range(12)])
+
+    assert urls == tuple(f"{_CV_UPLOADS}/scale_large/1/1/{i}.jpg" for i in range(8))
+
+
+def test_variant_cover_of_an_unexpected_shape_is_skipped() -> None:
+    """A url with no `original` segment isn't downloaded at an unknown size."""
+    urls = _variant_cover_urls(("scale_medium/1/1/a.jpg", "original/1/1/b.jpg"))
+
+    assert urls == (f"{_CV_UPLOADS}/scale_large/1/1/b.jpg",)
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [pytest.param((), id="empty-list"), pytest.param(None, id="key-absent")],
+)
+def test_no_variant_covers(paths: Sequence[str] | None) -> None:
+    """A row with no variants has none to offer."""
+    assert _variant_cover_urls(paths) == ()
