@@ -32,6 +32,7 @@ REGISTRATION = FormatRegistration(
     is_online=True,
     cli_info=OnlineSourceCliInfo(
         short_name="metron",
+        display_name="Metron",
         credentials="API token",
         id_form="metron:NNN",
         website="https://metron.cloud",

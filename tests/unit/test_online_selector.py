@@ -77,25 +77,45 @@ class _AmbiguousMetron:
         return tuple(candidates)
 
 
-@pytest.fixture
-def patched_metron(monkeypatch: pytest.MonkeyPatch) -> list[_AmbiguousMetron]:
+def _patch_source(
+    monkeypatch: pytest.MonkeyPatch, cls: type[_AmbiguousMetron]
+) -> list[_AmbiguousMetron]:
+    """Make `cls` the only online source; return the instances it builds."""
     instances: list[_AmbiguousMetron] = []
 
     def factory(creds, settings):
-        src = _AmbiguousMetron(creds, settings)
+        src = cls(creds, settings)
         instances.append(src)
         return src
 
     monkeypatch.setattr(
         ComicboxOnlineLookup,
         "_ONLINE_SOURCE_FACTORIES",
-        MappingProxyType({"metron": factory}),
+        MappingProxyType({cls.name: factory}),
     )
     return instances
 
 
-def _build_cb(profile_metadata: dict | None = None) -> Comicbox:
-    """Comicbox with metron-search trigger and provided profile metadata."""
+@pytest.fixture
+def patched_metron(monkeypatch: pytest.MonkeyPatch) -> list[_AmbiguousMetron]:
+    return _patch_source(monkeypatch, _AmbiguousMetron)
+
+
+class _AmbiguousComicVine(_AmbiguousMetron):
+    """The same ambiguous mock, registered as Comic Vine."""
+
+    name = "comicvine"
+    metadata_source = MetadataSources.COMICVINE_API
+    metadata_format = MetadataFormats.COMICVINE_API
+
+
+@pytest.fixture
+def patched_comicvine(monkeypatch: pytest.MonkeyPatch) -> list[_AmbiguousMetron]:
+    return _patch_source(monkeypatch, _AmbiguousComicVine)
+
+
+def _build_cb(profile_metadata: dict | None = None, source: str = "metron") -> Comicbox:
+    """Comicbox with a search trigger for `source` and provided profile metadata."""
     cli_md = profile_metadata or {
         "comicbox": {
             "series": {"name": "Foo Comics"},
@@ -107,9 +127,9 @@ def _build_cb(profile_metadata: dict | None = None) -> Comicbox:
     }
     args = Namespace(
         comicbox=Namespace(
-            online_sources=["metron"],
+            online_sources=[source],
             general=Namespace(metadata=cli_md),
-            auth=["metron:key=k"],
+            auth=[f"{source}:key=k"],
         )
     )
     return Comicbox(config=args)
@@ -170,6 +190,45 @@ def test_manual_id_for_other_source_skipped(patched_metron) -> None:
     cb.run_online_lookup()
     # Mismatched source — not fetched.
     assert patched_metron[0].get_calls == []
+
+
+@pytest.mark.parametrize("raw_id", ["4000-12345", "12345", " 4000-12345 "])
+def test_manual_comicvine_id_takes_the_full_form(
+    patched_comicvine, raw_id: str
+) -> None:
+    """Comic Vine's 4000-NNN issue id is accepted at the prompt, as by --id."""
+
+    def selector(profile, candidates, ctx):
+        return ("manual", f"comicvine:{raw_id}")
+
+    cb = _build_cb(source="comicvine")
+    cb.set_online_selector(selector)
+    cb.run_online_lookup()
+    assert patched_comicvine[0].get_calls == [12345]
+
+
+_SOURCE_CLASSES = MappingProxyType(
+    {"metron": _AmbiguousMetron, "comicvine": _AmbiguousComicVine}
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "raw_id"),
+    [("comicvine", "4050-12345"), ("comicvine", "abc"), ("metron", "4000-12345")],
+)
+def test_manual_id_in_a_form_the_source_rejects_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, source: str, raw_id: str
+) -> None:
+    """A volume id, a non-number, or a CV prefix for Metron is not fetched."""
+    instances = _patch_source(monkeypatch, _SOURCE_CLASSES[source])
+
+    def selector(profile, candidates, ctx):
+        return ("manual", f"{source}:{raw_id}")
+
+    cb = _build_cb(source=source)
+    cb.set_online_selector(selector)
+    cb.run_online_lookup()
+    assert instances[0].get_calls == []
 
 
 def test_set_prompts_changes_session_state_and_skips(patched_metron) -> None:
