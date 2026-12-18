@@ -241,21 +241,27 @@ class ComicboxMerge(ComicboxOnlineLookup):
             return _MERGER_BY_MODE[self._config.write.merge_mode]
         return AdditiveMerger
 
-    def _set_merged_metadata(self) -> None:
-        """Overlay the metadatas in precedence order."""
-        # An explicit read.merge_order is the whole order. Unset, it is
-        # the MetadataSources enum order with the online sources ranked
-        # by run order, so the first-listed online source wins.
-        merged_sub_md: dict = {}
-        sources = self._config.read.merge_order or _rank_online_sources(
+    def _merge_order(self) -> tuple[MetadataSources, ...]:
+        """
+        Name the sources in merge order, so the last one listed wins.
+
+        An explicit read.merge_order is the whole order. Unset, it is the
+        MetadataSources enum order with the online sources ranked by run
+        order, so the first-listed online source wins.
+        """
+        return self._config.read.merge_order or _rank_online_sources(
             self._online_run_order(self._config.online)
         )
+
+    def _set_merged_metadata(self) -> None:
+        """Overlay the metadatas in precedence order."""
+        merged_sub_md: dict = {}
         # Whatever the order, an online source is the authority on its own
         # id: Metron's cv_id, a cross-reference that can go stale, gives
         # way to Comic Vine's own id when Comic Vine answered too, and
         # still fills the gap when it did not. Patches are untouched.
         self_identified = self._self_identified_online_sources()
-        for source in sources:
+        for source in self._merge_order():
             self._merge_metadata_by_source(
                 source,
                 merged_sub_md,
