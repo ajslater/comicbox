@@ -18,6 +18,7 @@ from tests.const import (
     TMP_ROOT_DIR,
 )
 from tests.util import my_cleanup
+from tests.util.pdf import assert_same_pdf_pages, render_pdf_pages
 
 TMP_DIR = TMP_ROOT_DIR / __name__
 
@@ -32,6 +33,7 @@ PDF_RANGE_FROM = 1
 PDF_RANGE_TO = 3
 PDF_PAGE_PATH_SOURCE = TEST_FILES_DIR / "pdf" / "1.pdf"
 PDF_PAGE_PATH_DEST = TMP_DIR / "1.pdf"
+PDF_PAGE_FIXTURES = tuple(sorted((TEST_FILES_DIR / "pdf").glob("*.pdf")))
 PDF_JPEG_DATA = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"
 PDF_PAGES_PDF_CONFIG = get_config(
     Namespace(comicbox=Namespace(convert=Namespace(pdf_pages="pdf")))
@@ -95,13 +97,20 @@ def test_extract_covers_writes_each_cover_once() -> None:
     my_cleanup(TMP_DIR)
 
 
+def test_the_pdf_page_fixtures_render_apart() -> None:
+    """Pages compare by what they render, so no two fixtures may render alike."""
+    renders = [render_pdf_pages(path) for path in PDF_PAGE_FIXTURES]
+    assert len(renders) == 4
+    assert len(set(renders)) == len(renders)
+
+
 def test_extract_cover_pdf() -> None:
     """Test extract cover from pdf."""
     TMP_DIR.mkdir(exist_ok=True)
     with Comicbox(PDF_SOURCE_PATH) as car:
         car.extract_covers(TMP_DIR)
 
-    assert cmp(PDF_COVER_PATH_SOURCE, PDF_COVER_PATH_DEST)
+    assert_same_pdf_pages(PDF_COVER_PATH_DEST, PDF_COVER_PATH_SOURCE)
 
 
 def test_extract_pdf_range_as_one_pdf() -> None:
@@ -144,7 +153,7 @@ def test_extract_pdf_single_page_not_merged() -> None:
     with Comicbox(PDF_SOURCE_PATH, config=PDF_PAGES_PDF_CONFIG) as car:
         car.extract_pages(1, 1, TMP_DIR)
 
-    assert cmp(PDF_PAGE_PATH_SOURCE, PDF_PAGE_PATH_DEST)
+    assert_same_pdf_pages(PDF_PAGE_PATH_DEST, PDF_PAGE_PATH_SOURCE)
     my_cleanup(TMP_DIR)
 
 
