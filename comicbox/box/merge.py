@@ -241,6 +241,24 @@ class ComicboxMerge(ComicboxOnlineLookup):
             return _MERGER_BY_MODE[self._config.write.merge_mode]
         return AdditiveMerger
 
+    def _adds_to_lower_sources(self, source: MetadataSources) -> bool:
+        """
+        Tell whether a source is a patch that adds to the sources below it.
+
+        A patch adds unless it merges in ``update`` mode, which replaces each
+        top-level key it gives. ``additive`` and ``replace`` only differ on
+        list tags, so for keyed tags like stories they both add.
+        """
+        return (
+            source in _PATCH_SOURCES
+            and self._merger_for_source(source) is not UpdateMerger
+        )
+
+    @staticmethod
+    def _is_patch_or_online(source: MetadataSources) -> bool:
+        """Tell whether the caller or an online lookup gave a source, not the comic."""
+        return source in _PATCH_SOURCES or source in _ONLINE_SOURCES
+
     def _merge_order(self) -> tuple[MetadataSources, ...]:
         """
         Name the sources in merge order, so the last one listed wins.

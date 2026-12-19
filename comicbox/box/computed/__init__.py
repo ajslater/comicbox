@@ -36,7 +36,10 @@ from comicfn2dict.regex import ORIGINAL_FORMAT_RE
 from glom import glom
 from loguru import logger
 
-from comicbox.box.computed.stories_title import ComicboxComputedStoriesTitle
+from comicbox.box.computed.stories_title import (
+    ComicboxComputedStoriesTitle,
+    with_title_stories_pair,
+)
 from comicbox.empty import is_empty
 from comicbox.formats.base.fields.enum_fields import OriginalFormatField
 from comicbox.formats.base.transforms.xml_reprints import FILENAME_TO_REPRINT_SPECS
@@ -254,9 +257,13 @@ class ComicboxComputed(ComicboxComputedStoriesTitle):
 
         The config's own delete_keys, plus the ones the computed pass earned
         as it ran: a date part that cannot be part of any real date names
-        itself here rather than surviving into the metadata.
+        itself here rather than surviving into the metadata. The title and
+        the stories go together, since each rebuilds the other on the next
+        read.
         """
-        return frozenset(self._config.general.delete_keys | self._extra_delete_keys)
+        return with_title_stories_pair(
+            self._config.general.delete_keys | self._extra_delete_keys
+        )
 
     def _get_delete_keys(self, _sub_data: Mapping) -> tuple | None:
         delete_keys = self._all_delete_keys()
@@ -299,10 +306,10 @@ class ComicboxComputed(ComicboxComputedStoriesTitle):
         ComputedAction("from date", "_get_computed_from_date"),
         # title & stories feed each other; the source that decides the pair
         # rebuilds the one it doesn't state, and the second action sees the
-        # first one's result. Stories from the title are assigned whole, not
-        # deep merged: they replace the stories a lower source gave.
+        # first one's result. Both are assigned whole, not deep merged: the
+        # stories either one builds replace the stories a lower source gave.
         ComputedAction("from title", "_get_computed_from_title", UpdateMerger),
-        ComputedAction("from stories", "_get_computed_from_stories"),
+        ComputedAction("from stories", "_get_computed_from_stories", UpdateMerger),
         ComputedAction(
             "from reprint names", "_get_computed_from_reprint_names", ReplaceMerger
         ),
@@ -346,8 +353,8 @@ class ComicboxComputed(ComicboxComputedStoriesTitle):
                 # recurses into the destination's own mapping or assigns a
                 # deepcopy. Copying here only did that same work twice. The
                 # UpdateMerger actions do lend their mappings, Pages its
-                # pages and "from title" its stories, and no later action
-                # changes either.
+                # pages and the title and stories actions their stories, and
+                # no later action changes either.
                 action.merger.merge(sub_data, sub_md)
 
             md = {ComicboxSchemaMixin.ROOT_TAG: sub_md}
