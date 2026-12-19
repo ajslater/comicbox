@@ -28,6 +28,7 @@ from tests.const import (
     TEST_READ_NOTES,
 )
 from tests.util import assert_diff
+from tests.util.pdf import assert_same_pdf_pages
 
 CONFIG = get_config(
     Namespace(
@@ -263,13 +264,25 @@ def test_codex_import(ft: str) -> None:
     assert_diff(fixture.metadata, car_md)
 
 
+def _written(page: bytes | None, path: Path) -> Path:
+    """Write a page out, for a PDF page to be rendered from a file."""
+    assert page
+    path.write_bytes(page)
+    return path
+
+
 @pytest.mark.parametrize("ft", FIXTURES)
-def test_cover_page(ft: str) -> None:
+def test_cover_page(ft: str, tmp_path: Path) -> None:
     """Test codex cover extraction methods."""
     fixture = FIXTURES[ft]
     cover_path = Path(TEST_FILES_DIR / fixture.cover_path)
     with Comicbox(fixture.path, config=CONFIG) as car:
         cover = car.get_cover_page()
+    if ft == "PDF":
+        # A PDF page is a PDF MuPDF writes, stamped with its version; every
+        # other archive's pages are copied out verbatim.
+        assert_same_pdf_pages(_written(cover, tmp_path / cover_path.name), cover_path)
+        return
     with cover_path.open("rb") as f:
         disk_cover = f.read()
     if cover != disk_cover:
@@ -299,7 +312,7 @@ def test_cover_paths() -> None:
 
 
 @pytest.mark.parametrize("ft", FIXTURES)
-def test_random_access_page(ft: str) -> None:
+def test_random_access_page(ft: str, tmp_path: Path) -> None:
     """Test codex get page image methods."""
     fixture = FIXTURES[ft]
     files = sorted(Path(TEST_FILES_DIR / fixture.files_path).iterdir())
@@ -307,6 +320,10 @@ def test_random_access_page(ft: str) -> None:
         for index in INDEXES:
             page = car.get_page_by_index(index)
             page_path = files[index]
+            if ft == "PDF":
+                written = _written(page, tmp_path / page_path.name)
+                assert_same_pdf_pages(written, page_path)
+                continue
             disk_page = page_path.read_bytes()
             # with Path( "/tmp/" / Path(page_path.name) ).open("wb") as f:
             #   f.write(page) # noqa: ERA001

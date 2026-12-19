@@ -241,21 +241,45 @@ class ComicboxMerge(ComicboxOnlineLookup):
             return _MERGER_BY_MODE[self._config.write.merge_mode]
         return AdditiveMerger
 
-    def _set_merged_metadata(self) -> None:
-        """Overlay the metadatas in precedence order."""
-        # An explicit read.merge_order is the whole order. Unset, it is
-        # the MetadataSources enum order with the online sources ranked
-        # by run order, so the first-listed online source wins.
-        merged_sub_md: dict = {}
-        sources = self._config.read.merge_order or _rank_online_sources(
+    def _adds_to_lower_sources(self, source: MetadataSources) -> bool:
+        """
+        Tell whether a source is a patch that adds to the sources below it.
+
+        A patch adds unless it merges in ``update`` mode, which replaces each
+        top-level key it gives. ``additive`` and ``replace`` only differ on
+        list tags, so for keyed tags like stories they both add.
+        """
+        return (
+            source in _PATCH_SOURCES
+            and self._merger_for_source(source) is not UpdateMerger
+        )
+
+    @staticmethod
+    def _is_patch_or_online(source: MetadataSources) -> bool:
+        """Tell whether the caller or an online lookup gave a source, not the comic."""
+        return source in _PATCH_SOURCES or source in _ONLINE_SOURCES
+
+    def _merge_order(self) -> tuple[MetadataSources, ...]:
+        """
+        Name the sources in merge order, so the last one listed wins.
+
+        An explicit read.merge_order is the whole order. Unset, it is the
+        MetadataSources enum order with the online sources ranked by run
+        order, so the first-listed online source wins.
+        """
+        return self._config.read.merge_order or _rank_online_sources(
             self._online_run_order(self._config.online)
         )
+
+    def _set_merged_metadata(self) -> None:
+        """Overlay the metadatas in precedence order."""
+        merged_sub_md: dict = {}
         # Whatever the order, an online source is the authority on its own
         # id: Metron's cv_id, a cross-reference that can go stale, gives
         # way to Comic Vine's own id when Comic Vine answered too, and
         # still fills the gap when it did not. Patches are untouched.
         self_identified = self._self_identified_online_sources()
-        for source in sources:
+        for source in self._merge_order():
             self._merge_metadata_by_source(
                 source,
                 merged_sub_md,

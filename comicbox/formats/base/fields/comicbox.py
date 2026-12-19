@@ -11,6 +11,7 @@ from marshmallow_union import Union
 from comicbox.enums.maps.roles import COMICBOX_ROLE_ALIAS_MAP
 from comicbox.formats.base.fields.collection_fields import (
     DictField,
+    StringListField,
     StringSetField,
 )
 from comicbox.formats.base.fields.enum_fields import (
@@ -35,7 +36,14 @@ NAME_KEY = "name"
 
 
 class SimpleNamedDictField(Union):
-    """A dict that also accepts a simple string set and builds a dict from that."""
+    """
+    A dict that also accepts a list of names and builds a dict from that.
+
+    Unsorted, the names keep the order they were given in, and a name given
+    twice keeps its first place. They used to pass through a set, so a
+    list of stories came back in hash order, and so did the title joined
+    from them.
+    """
 
     def __init__(
         self,
@@ -56,7 +64,7 @@ class SimpleNamedDictField(Union):
                 allow_empty_values=allow_empty_values,
                 sort=sort,
             ),
-            StringSetField(sort=sort),
+            StringSetField(sort=sort) if sort else StringListField(sort=sort),
         ]
         super().__init__(fields, *args, **kwargs)  # pyright: ignore[reportArgumentType], # ty: ignore[invalid-argument-type]
 
@@ -66,13 +74,13 @@ class SimpleNamedDictField(Union):
         value: dict[str, Any],
         *args: Any,
         **kwargs: Any,
-    ) -> dict:
-        result: dict = super()._deserialize(value, *args, **kwargs)
-        if isinstance(result, set | frozenset):
-            dict_value = {}
-            for key in result:
-                dict_value[key] = {}
-            result = dict(super()._deserialize(dict_value, *args, **kwargs))
+    ) -> dict | None:
+        result = super()._deserialize(value, *args, **kwargs)
+        if isinstance(result, set | frozenset | list):
+            names = {name: {} for name in result}
+            result = (
+                dict(super()._deserialize(names, *args, **kwargs)) if names else None
+            )
         return result
 
 
