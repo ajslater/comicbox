@@ -2,16 +2,24 @@
 
 ## v5.10.1
 
+### ✨ Added
+
+- A log line when a title or stories are rebuilt from the other, and a Title and
+  Stories section in the tag docs.
+
 ### ♻️ Changed
 
 - A title given alone, by `-m`, `--import` or a Comic Vine or VerseDB match,
   replaces the comic's stories.
+- Deleting the title or the stories deletes both.
 - A comic tagged only with MetronInfo takes its title from its stories, not its
   filename.
 
 ### 🐛 Fixed
 
-- Changing only the stories, or a Metron match, rewrites the title to match.
+- Changing only the stories, or a Metron match, rewrites the title to match, and
+  stories added to a ComicInfo-only comic add to its title.
+- Deleting one story takes it out of a title made of the stories.
 - Stories keep the order given, and so does the title made from them.
 
 ## v5.10.0

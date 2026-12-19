@@ -58,3 +58,31 @@ comic book metadata formats.
 | universes                |                                                                                          | Universes                  |
 | updated_at               |                                                                                          | LastModified               | lastModified                                                              |
 | volume                   | Volume, Count                                                                            | MangaVolume, Series.Volume | volume, numberOfIssues                                                    | volume            |
+
+## Title and Stories
+
+`title` and `stories` say one thing twice. A title is its stories joined by a
+semicolon and a space, and a title with a semicolon in it reads as several
+stories: `Batman; or, The Bat` is two.
+
+The highest-ranked source that gives either one decides both. Patches (`-m`,
+`--import` and the write API) rank above online answers, which rank above the
+comic's own tags, which rank above its filename.
+
+- A source that gives only stories rebuilds the title from them.
+- A source that gives only a title rebuilds the stories from it. A story it
+  still names keeps its identifiers.
+- A source that gives both keeps both, even when they differ.
+
+A patch that gives only stories, merged with `--merge-mode additive` (the
+default) or `replace`, adds them to the comic's stories. If the comic holds its
+stories only as a title, as a ComicInfo-only comic does, it adds them to the
+title. With `update`, the patch's stories replace the comic's, and the title
+follows.
+
+Deleting `title` or `stories` with `-D` deletes both, since each would rebuild
+the other. Deleting one story by its path, such as `-D "stories.Some Story"`,
+rebuilds a title that was made of the stories from the ones left.
+
+`-P c` prints the computed metadata, where a "from stories" or "from title"
+entry shows that one was built from the other.

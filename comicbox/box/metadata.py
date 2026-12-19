@@ -9,6 +9,10 @@ from glom import Delete, glom
 from loguru import logger
 
 from comicbox.box.computed import ComicboxComputed
+from comicbox.box.computed.stories_title import (
+    retitle_from_stories,
+    title_is_joined_stories,
+)
 from comicbox.formats import MetadataFormats
 from comicbox.formats.base.schemas.cache import get_schema
 from comicbox.formats.comicbox.schema import ComicboxSchemaMixin
@@ -20,6 +24,7 @@ class ComicboxMetadata(ComicboxComputed):
     def _set_computed_merged_metadata_delete(self, merged_md: dict[str, Any]) -> None:
         """Delete keys with glom."""
         sub_data = merged_md.get(ComicboxSchemaMixin.ROOT_TAG)
+        retitle = isinstance(sub_data, dict) and title_is_joined_stories(sub_data)
         # The computed pass earns delete keys of its own — date parts that
         # cannot form a real date. Deleting only the config's meant those
         # were flagged and then kept.
@@ -29,6 +34,9 @@ class ComicboxMetadata(ComicboxComputed):
                 glom(sub_data, delete)
             except Exception as exc:
                 logger.warning(f"Could not delete key path {key_path}: {exc}")
+        if retitle:
+            # A story deleted by its path left a title that still named it.
+            retitle_from_stories(sub_data)
 
     def _set_computed_merged_metadata(self) -> None:
         # The computed pass already merged each delta into its own snapshot,
