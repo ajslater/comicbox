@@ -99,21 +99,28 @@ def _unwritten(path: Path, **dests: Any) -> list[str]:
 
 
 _PATCH = "{title: Patched Title, tags: [alpha]}"
+# MetronInfo keeps a title only as its stories, so a title given alone
+# becomes the stories. Beside stories of its own, it has nowhere to go.
+_METRON_PATCH = "{title: Patched Title, stories: [Other Story], tags: [alpha]}"
 
 
 @pytest.mark.parametrize(
-    ("source", "named"),
-    [("metron", "title"), ("comet", "tags"), ("cix", None)],
+    ("source", "patch", "named"),
+    [
+        ("metron", _METRON_PATCH, "title"),
+        ("comet", _PATCH, "tags"),
+        ("cix", _PATCH, None),
+    ],
     ids=["MetronInfo has no title", "CoMet has no tags", "ComicInfo holds both"],
 )
 def test_m_values_the_carried_formats_cannot_hold_are_named(
-    tmp_path: Path, source: str, named: str | None
+    tmp_path: Path, source: str, patch: str, named: str | None
 ) -> None:
     """They were dropped without a word (D5); before B9 a comicbox-cli.yaml took them."""
     path = tmp_path / "comic.cbz"
     shutil.copy(TEST_FILES_DIR / f"Captain Science #001-{source}.cbz", path)
 
-    warnings = _unwritten(path, **{"general.metadata_cli": [_PATCH]})
+    warnings = _unwritten(path, **{"general.metadata_cli": [patch]})
 
     if named is None:
         assert warnings == []
@@ -126,7 +133,9 @@ def test_import_values_with_nowhere_to_go_are_named(tmp_path: Path) -> None:
     path = tmp_path / "comic.cbz"
     shutil.copy(TEST_FILES_DIR / "Captain Science #001-metron.cbz", path)
     imported = tmp_path / "patch.yaml"
-    imported.write_text("comicbox:\n  title: Imported Title\n")
+    imported.write_text(
+        "comicbox:\n  title: Imported Title\n  stories: [Other Story]\n"
+    )
 
     warnings = _unwritten(path, **{"convert.import_paths": [str(imported)]})
 

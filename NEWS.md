@@ -1,5 +1,19 @@
 # 📰 News
 
+## v5.10.1
+
+### ♻️ Changed
+
+- A title given alone, by `-m`, `--import` or a Comic Vine or VerseDB match,
+  replaces the comic's stories.
+- A comic tagged only with MetronInfo takes its title from its stories, not its
+  filename.
+
+### 🐛 Fixed
+
+- Changing only the stories, or a Metron match, rewrites the title to match.
+- Stories keep the order given, and so does the title made from them.
+
 ## v5.10.0
 
 ### ✨ Added

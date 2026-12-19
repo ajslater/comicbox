@@ -297,9 +297,11 @@ class ComicboxComputed(ComicboxComputedStoriesTitle):
             "_get_computed_alternative_issue",
         ),
         ComputedAction("from date", "_get_computed_from_date"),
-        # title & stories feed each other; whichever the book has fills the
-        # other, and the second action sees the first one's result.
-        ComputedAction("from title", "_get_computed_from_title"),
+        # title & stories feed each other; the source that decides the pair
+        # rebuilds the one it doesn't state, and the second action sees the
+        # first one's result. Stories from the title are assigned whole, not
+        # deep merged: they replace the stories a lower source gave.
+        ComputedAction("from title", "_get_computed_from_title", UpdateMerger),
         ComputedAction("from stories", "_get_computed_from_stories"),
         ComputedAction(
             "from reprint names", "_get_computed_from_reprint_names", ReplaceMerger
@@ -343,8 +345,9 @@ class ComicboxComputed(ComicboxComputedStoriesTitle):
                 # objects to the destination: every branch of it either
                 # recurses into the destination's own mapping or assigns a
                 # deepcopy. Copying here only did that same work twice. The
-                # Pages action's UpdateMerger does lend its pages mapping,
-                # and no later action touches pages.
+                # UpdateMerger actions do lend their mappings, Pages its
+                # pages and "from title" its stories, and no later action
+                # changes either.
                 action.merger.merge(sub_data, sub_md)
 
             md = {ComicboxSchemaMixin.ROOT_TAG: sub_md}

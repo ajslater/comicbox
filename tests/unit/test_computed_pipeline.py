@@ -31,7 +31,7 @@ EXPECTED_ACTIONS = (
         AdditiveMerger,
     ),
     ("from date", "_get_computed_from_date", AdditiveMerger),
-    ("from title", "_get_computed_from_title", AdditiveMerger),
+    ("from title", "_get_computed_from_title", UpdateMerger),
     ("from stories", "_get_computed_from_stories", AdditiveMerger),
     ("from reprint names", "_get_computed_from_reprint_names", ReplaceMerger),
     ("from reprints", "_get_computed_from_reprints", ReplaceMerger),
