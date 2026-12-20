@@ -29,7 +29,7 @@
         "eslint-plugin-security": "^4.2.1",
         "eslint-plugin-sonarjs": "^4.2.3",
         "eslint-plugin-toml": "^1.5.1",
-        "eslint-plugin-unicorn": ">=74.0.0",
+        "eslint-plugin-unicorn": ">=81.0.2",
         "eslint-plugin-yml": "^3.10.1",
         "eslint_d": "^15.1.1",
         "prettier": "^3.10.3",
