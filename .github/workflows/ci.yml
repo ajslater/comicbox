@@ -1,9 +1,10 @@
 # Managed by devenv (copy/gha_std). Edit it there, not in a child repo.
 #
-# The standard pipeline: lint, test and build (devenv-check), then PyPI, then
-# the release. A project that needs its own jobs drops DEVENV_GHA_STD and
-# owns its ci.yml, composing the same devenv-* building blocks; see the
-# devenv README for the rules.
+# The standard pipeline: lint, test and build (devenv-check), then the ghcr.io
+# image (devenv-docker), then PyPI beside the deprecated Docker Hub mirror
+# (devenv-docker-hub), then the release. What differs per project lives in
+# [tool.devenv.ci] in pyproject.toml, which devenv-check reads; see the devenv
+# README. Both Docker jobs are skipped unless it has docker-release = true.
 name: CI
 
 on:
@@ -30,10 +31,48 @@ jobs:
       packages: write
       checks: write
 
+  # Images before PyPI: a PyPI version can never be replaced.
+  docker:
+    name: Docker
+    needs: ci
+    if: >-
+      ${{ !cancelled() && needs.ci.result == 'success'
+      && needs.ci.outputs.deploy == 'true' && needs.ci.outputs.docker == 'true' }}
+    uses: ./.github/workflows/devenv-docker.yml
+    with:
+      version: ${{ needs.ci.outputs.version }}
+      final: ${{ needs.ci.outputs.final == 'true' }}
+    permissions:
+      contents: read
+      packages: write
+
+  # Final versions only, beside PyPI, so a failure here holds back only the
+  # release. Without the DOCKER_PASS secret its steps skip.
+  docker-hub:
+    name: Docker Hub
+    needs: [ci, docker]
+    if: >-
+      ${{ !cancelled() && needs.docker.result == 'success'
+      && needs.ci.outputs.final == 'true' }}
+    uses: ./.github/workflows/devenv-docker-hub.yml
+    with:
+      version: ${{ needs.ci.outputs.version }}
+    permissions:
+      contents: read
+      packages: read
+    secrets:
+      dockerhub-username: ${{ secrets.DOCKER_USER }}
+      dockerhub-password: ${{ secrets.DOCKER_PASS }}
+
+  # A skipped docker counts only when the project switched it off: a failed
+  # or cancelled image never lets PyPI publish.
   pypi:
     name: Publish to PyPI
-    needs: ci
-    if: ${{ !cancelled() && needs.ci.result == 'success' && needs.ci.outputs.deploy == 'true' }}
+    needs: [ci, docker]
+    if: >-
+      ${{ !cancelled() && needs.ci.result == 'success' && needs.ci.outputs.deploy == 'true'
+      && (needs.docker.result == 'success'
+      || (needs.docker.result == 'skipped' && needs.ci.outputs.docker != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -50,10 +89,18 @@ jobs:
         with:
           token: ${{ secrets.PYPI_TOKEN }}
 
+  # The same rule for both Docker jobs: skipped counts only when switched
+  # off, which for docker-hub is also any pre-release.
   release:
     name: Release
-    needs: [ci, pypi]
-    if: ${{ !cancelled() && needs.ci.outputs.release == 'true' && needs.pypi.result == 'success' }}
+    needs: [ci, docker, docker-hub, pypi]
+    if: >-
+      ${{ !cancelled() && needs.ci.outputs.release == 'true' && needs.pypi.result == 'success'
+      && (needs.docker.result == 'success'
+      || (needs.docker.result == 'skipped' && needs.ci.outputs.docker != 'true'))
+      && (needs.docker-hub.result == 'success'
+      || (needs.docker-hub.result == 'skipped'
+      && (needs.ci.outputs.docker != 'true' || needs.ci.outputs.final != 'true'))) }}
     uses: ./.github/workflows/devenv-release.yml
     permissions:
       contents: write
