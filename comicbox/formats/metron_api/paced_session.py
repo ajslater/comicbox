@@ -344,12 +344,12 @@ def install_response_observer(session: Session, limiter: GateRateLimiter) -> Non
     """
 
     def _observe_response(response: requests.Response, **_kwargs: Any) -> None:
-        # A `requests` response hook runs inside `_http.request`, outside
-        # mokkari's `except (ConnectionError, ReadTimeout)`. An exception
-        # escaping here would surface as some other error entirely, so
-        # nothing in this hook may raise. Marking the send answered comes
-        # first, so even a failed observation is not miscounted as a
-        # connection failure.
+        # A `requests` response hook runs inside `_http.request`. An
+        # exception escaping here would surface as some other error
+        # entirely, and since mokkari 5.4.1 a `requests` one would be
+        # reported as a connection error, so nothing in this hook may
+        # raise. Marking the send answered comes first, so even a
+        # failed observation is not miscounted as a connection failure.
         try:
             limiter.mark_answered()
             _feed_gate(limiter.gate, response)
