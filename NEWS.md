@@ -1,10 +1,10 @@
 # 📰 News
 
-## v5.10.2
+## v5.10.3
 
 ### 🧑‍💻 Developer
 
-- Requires mokkari 5.4.
+- Requires mokkari 5.4.1.
 
 ## v5.10.1
 
