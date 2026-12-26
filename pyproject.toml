@@ -1,4 +1,22 @@
 [project]
+name = "comicbox"
+version = "5.10.2"
+description = "Comic book archive multi format metadata read/write/transform tool and image extractor."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "LGPL-3.0-only"
+keywords = [
+  "cb7",
+  "cbr",
+  "cbt",
+  "cbz",
+  "comet",
+  "comic",
+  "comicbookinfo",
+  "comicinfo",
+  "metroninfo",
+  "pdf",
+]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
@@ -15,9 +33,9 @@ dependencies = [
   "httpx>=0.28.1",
   "jsonschema[format]~=4.20",
   "loguru~=0.7",
-  "marshmallow-union>=0.1.15.post1",
   "marshmallow~=4.3",
-  "mokkari~=5.4.0",
+  "marshmallow-union>=0.1.15.post1",
+  "mokkari~=5.4.1",
   "nh3>=0.3.5",
   "packaging>=24.0",
   "pillow>=12.2.0",
@@ -28,8 +46,8 @@ dependencies = [
   "questionary>=2.1.1",
   "rapidfuzz>=3.14.5",
   "rarfile~=4.0",
-  "rich-argparse~=1.7",
   "rich~=15.0",
+  "rich-argparse~=1.7",
   "ruamel-yaml~=0.18",
   "simplejson~=4.0",
   "simyan~=4.2",
@@ -39,32 +57,14 @@ dependencies = [
   "xmltodict~=1.0",
   "zipremove~=0.1",
 ]
-description = "Comic book archive multi format metadata read/write/transform tool and image extractor."
-keywords = [
-  "cb7",
-  "cbr",
-  "cbt",
-  "cbz",
-  "comet",
-  "comic",
-  "comicbookinfo",
-  "comicinfo",
-  "metroninfo",
-  "pdf",
-]
-readme = "README.md"
-requires-python = ">=3.11"
-license = "LGPL-3.0-only"
-name = "comicbox"
-version = "5.10.2"
 
 [[project.authors]]
 name = "AJ Slater"
 email = "aj@slater.net"
 
 [project.urls]
-News = "https://comicbox.readthedocs.io/NEWS/"
 Documentation = "https://comicbox.readthedocs.io"
+News = "https://comicbox.readthedocs.io/NEWS/"
 Source = "https://github.com/ajslater/comicbox"
 
 [project.optional-dependencies]
@@ -85,6 +85,8 @@ dev = [
   "toml-cli~=0.7",
 ]
 build = []
+ci = ["requests~=2.32"]
+docs = ["mkdocstrings-python~=2.0", "zensical~=0.1"]
 lint = [
   "basedpyright~=1.38",
   "check-jsonschema~=0.36",
@@ -95,21 +97,19 @@ lint = [
   "pathspec~=1.1.0",
   "radon~=6.0",
   "ruff~=0.17",
+  "ty~=1.0",
   # "types-python-dateutil~=2.9",
   "types-xmltodict~=1.0",
-  "ty~=1.0",
   "vulture~=2.3",
 ]
 test = [
   "coverage~=7.0",
   "deepdiff~=9.0",
   "imagehash>=4.3.2",
+  "pytest~=9.0",
   "pytest-cov~=7.0",
   "pytest-xdist~=3.8",
-  "pytest~=9.0",
 ]
-docs = ["mkdocstrings-python~=2.0", "zensical~=0.1"]
-ci = ["requests~=2.32"]
 
 [build-system]
 requires = ["uv_build~=0.13"]
@@ -209,7 +209,6 @@ omit = [
 ]
 
 [tool.pytest]
-minversion = "9.0"
 addopts = [
   "--numprocesses=auto",
   # Whole modules per worker: 44s against 71s for the default per-test load.
@@ -224,9 +223,10 @@ addopts = [
   "-ra",
 ]
 junit_family = "xunit2"
+minversion = "9.0"
+pythonpath = ["."]
 strict = true
 testpaths = ["tests"]
-pythonpath = ["."]
 
 [tool.radon]
 exclude = "*~,config/*,dist/*,frontend/*,node_modules/*,site/*,test-results/*,typings/*,vulture_ignorelist.py,tasks/*"
