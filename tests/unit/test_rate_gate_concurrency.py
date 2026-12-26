@@ -27,9 +27,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
-import mokkari
 import pytest
 import requests
+from mokkari.session import Session
 from requests.adapters import BaseAdapter
 from requests.structures import CaseInsensitiveDict
 
@@ -187,7 +187,7 @@ def test_the_same_load_unpaced_does_earn_rejections() -> None:
     own `_check_rate_limit` cannot prevent it — it reads the last
     response's headers and is not serialized with the send.
     """
-    session = mokkari.session.Session(api_token="t", cache=None)
+    session = Session(api_token="t", cache=None)
     transport = mount(session, _ThrottlingTransport())
 
     with pytest.raises(Exception, match="Rate Limit"):
