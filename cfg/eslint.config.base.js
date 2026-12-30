@@ -4,14 +4,11 @@ import eslintJson from "@eslint/json";
 import markdown from "@eslint/markdown";
 import eslintPluginStylistic from "@stylistic/eslint-plugin";
 import eslintConfigPrettier from "eslint-config-prettier";
-import eslintPluginCompat from "eslint-plugin-compat";
 import eslintPluginDeMorgan from "eslint-plugin-de-morgan";
 import eslintPluginDepend from "eslint-plugin-depend";
-import eslintPluginHtml from "eslint-plugin-html";
 import eslintPluginImport from "eslint-plugin-import-x";
 import eslintPluginMath from "eslint-plugin-math";
 import eslintPluginNoSecrets from "eslint-plugin-no-secrets";
-import eslintPluginNoUnsanitized from "eslint-plugin-no-unsanitized";
 import eslintPluginNoUseExtendNative from "eslint-plugin-no-use-extend-native";
 import eslintPluginPerfectionist from "eslint-plugin-perfectionist";
 import eslintPluginPrettierRecommended from "eslint-plugin-prettier/recommended";
@@ -49,12 +46,10 @@ export const SHARED_RULES = {
 export const JS_PRESETS = Object.freeze([
   eslintJs.configs.recommended,
   eslintPluginComments.recommended,
-  eslintPluginCompat.configs[FLAT_RECOMMENDED],
   eslintPluginDeMorgan.configs.recommended,
   eslintPluginDepend.configs[FLAT_RECOMMENDED],
   eslintPluginImport.flatConfigs.recommended, // no `all` preset exists
   eslintPluginMath.configs.recommended,
-  eslintPluginNoUnsanitized.configs.recommended,
   eslintPluginPerfectionist.configs["recommended-natural"],
   eslintPluginPromise.configs[FLAT_RECOMMENDED], // no `flat/all` preset exists
   eslintPluginRegexp.configs.all,
@@ -157,6 +152,25 @@ export const MARKDOWN_CONFIGS = [
   },
 ];
 
+// Turns off the rules Prettier owns. A config that turns more rules on after
+// the base config, as cfg/eslint.config.web.js does, ends with it again.
+export const PRETTIER_LAST = Object.freeze([
+  eslintConfigPrettier,
+  {
+    // eslint-config-prettier turns off the stylistic rules Prettier owns, but
+    // only those it knows. configs.all turns on every rule a new
+    // @stylistic/eslint-plugin release adds; tests/test_eslint_stylistic.py
+    // fails until each one is either kept or turned off here.
+    name: "devenv/prettier-owns-stylistic",
+    rules: {
+      // Added in @stylistic 6.0.0 and unknown to eslint-config-prettier
+      // 10.1.8. It reports the line break Prettier puts between a wrapped last
+      // argument's trailing comma and the `)`, and Prettier undoes its fix.
+      "@stylistic/list-style": "off",
+    },
+  },
+]);
+
 // unicorn/no-top-level-side-effects reports `export default <call>`.
 const baseConfig = defineConfig([
   {
@@ -193,9 +207,9 @@ const baseConfig = defineConfig([
     // @stylistic rules only understand JavaScript. Unscoped, configs.all also
     // runs them on Markdown and JSON, whose SourceCode has no
     // getAllComments(); since 6.1.0 multiline-comment-style calls it as soon
-    // as it starts and crashes ESLint. HTML stays for its inline scripts.
+    // as it starts and crashes ESLint.
     ...eslintPluginStylistic.configs.all,
-    files: ["**/*.js", "**/*.html"],
+    files: ["**/*.js"],
     name: "devenv/stylistic",
   },
   eslintPluginPrettierRecommended,
@@ -214,10 +228,6 @@ const baseConfig = defineConfig([
     rules: {
       "prettier/prettier": "warn",
     },
-  },
-  {
-    files: ["**/*.html"],
-    plugins: { html: eslintPluginHtml },
   },
   {
     files: ["**/*.js"],
@@ -270,20 +280,7 @@ const baseConfig = defineConfig([
       "yml/no-empty-mapping-value": "off",
     },
   },
-  eslintConfigPrettier, // Best if last
-  {
-    // eslint-config-prettier turns off the stylistic rules Prettier owns, but
-    // only those it knows. configs.all turns on every rule a new
-    // @stylistic/eslint-plugin release adds; tests/test_eslint_stylistic.py
-    // fails until each one is either kept or turned off here.
-    name: "devenv/prettier-owns-stylistic",
-    rules: {
-      // Added in @stylistic 6.0.0 and unknown to eslint-config-prettier
-      // 10.1.8. It reports the line break Prettier puts between a wrapped last
-      // argument's trailing comma and the `)`, and Prettier undoes its fix.
-      "@stylistic/list-style": "off",
-    },
-  },
+  ...PRETTIER_LAST,
 ]);
 
 export default baseConfig;

@@ -6,17 +6,9 @@
     "fix": "eslint_d --cache --fix . && prettier --write .",
     "lint": "eslint_d --cache . && prettier --check ."
   },
-  "browserslist": [
-    "> 1%",
-    "Firefox ESR",
-    "last 2 versions",
-    "not dead",
-    "not op_mini all"
-  ],
   "prettier": {
     "plugins": [
       "@prettier/plugin-xml",
-      "prettier-plugin-nginx",
       "prettier-plugin-packagejson",
       "prettier-plugin-toml"
     ],
@@ -28,14 +20,6 @@
         "options": {
           "proseWrap": "always",
           "tabWidth": 4
-        }
-      },
-      {
-        "files": [
-          "**/nginx/http.d/**/*.conf"
-        ],
-        "options": {
-          "parser": "nginx"
         }
       },
       {
@@ -59,14 +43,11 @@
     "eslint": "^10.17.0",
     "eslint_d": "^15.1.2",
     "eslint-config-prettier": "^10.2.0",
-    "eslint-plugin-compat": "^7.0.2",
     "eslint-plugin-de-morgan": "^2.3.0",
     "eslint-plugin-depend": "^1.5.0",
-    "eslint-plugin-html": "^8.2.1",
     "eslint-plugin-import-x": "^4.20.5",
     "eslint-plugin-math": "^0.13.1",
     "eslint-plugin-no-secrets": "^2.3.3",
-    "eslint-plugin-no-unsanitized": "^4.1.5",
     "eslint-plugin-no-use-extend-native": "^0.7.3",
     "eslint-plugin-perfectionist": "^5.14.0",
     "eslint-plugin-prettier": "^5.5.7",
@@ -78,7 +59,6 @@
     "eslint-plugin-unicorn": ">=81.0.2",
     "eslint-plugin-yml": "^3.10.1",
     "prettier": "^3.10.3",
-    "prettier-plugin-nginx": "^2.0.0",
     "prettier-plugin-packagejson": "^3.1.0",
     "prettier-plugin-toml": "^4.1.0"
   }
