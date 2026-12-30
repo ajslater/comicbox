@@ -1,6 +1,6 @@
 [project]
 name = "comicbox"
-version = "5.10.2"
+version = "5.10.3"
 description = "Comic book archive multi format metadata read/write/transform tool and image extractor."
 readme = "README.md"
 requires-python = ">=3.11"

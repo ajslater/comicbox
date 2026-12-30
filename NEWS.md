@@ -1,5 +1,23 @@
 # 📰 News
 
+## v5.10.3
+
+### ♻️ Changed
+
+- A subtitle before the issue in a filename is part of the series, not the
+  title: `Starling - Zone #002.cbz` is series `Starling - Zone`.
+
+### 🐛 Fixed
+
+- Filename text after the issue is the title when the series has a colon
+  subtitle, as in `Starling: Zone #002 - The Long Night.cbz`.
+- A second format word in a filename, as in `GN (Graphic Novel)`, no longer
+  becomes the title.
+
+### 🧑‍💻 Developer
+
+- Requires comicfn2dict 1.2.
+
 ## v5.10.2
 
 ### 🧑‍💻 Developer
