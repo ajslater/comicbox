@@ -59,6 +59,28 @@ def test_jxl_cover_hashes_like_its_png() -> None:
     assert compute_phash(buffer.getvalue()) == doctor_images._CARD_PHASH
 
 
+def test_jxl_decodes_with_named_tiles() -> None:
+    """Pillow 13.1 reads a tile's offset by name; the plugin builds tuples."""
+    pytest.importorskip("pillow_jxl")
+    images.register_codecs()
+    buffer = BytesIO()
+    Image.new("RGB", (4, 3), (10, 200, 30)).save(buffer, "JXL", lossless=True)
+    with Image.open(BytesIO(buffer.getvalue())) as img:
+        img.load()
+        assert img.format == "JXL"
+        assert img.size == (4, 3)
+        assert img.getpixel((3, 2)) == (10, 200, 30)
+
+
+def test_registering_again_does_not_stack_the_tile_patch() -> None:
+    plugin = pytest.importorskip("pillow_jxl.JpegXLImagePlugin")
+    images.register_codecs()
+    patched = plugin.JXLImageFile.load_prepare
+    images.register_codecs.cache_clear()
+    images.register_codecs()
+    assert plugin.JXLImageFile.load_prepare is patched
+
+
 def test_doctor_lists_the_jxl_codec() -> None:
     pytest.importorskip("pillow_jxl")
     (row,) = doctor_images.check_pillow(DoctorContext())

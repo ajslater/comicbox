@@ -13,6 +13,7 @@
   subtitle, as in `Starling: Zone #002 - The Long Night.cbz`.
 - A second format word in a filename, as in `GN (Graphic Novel)`, no longer
   becomes the title.
+- JPEG XL images load with Pillow 13.1.
 
 ### 🧑‍💻 Developer
 
